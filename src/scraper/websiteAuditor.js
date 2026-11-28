@@ -351,6 +351,45 @@ async function checkMxRecords(domain) {
   }
 }
 
+function isRenderedHtmlDespiteServerError(status, html) {
+  if (status !== 500 || typeof html !== 'string' || html.length < 15000) {
+    return false;
+  }
+  const lower = html.toLowerCase();
+  if (!lower.includes('</body>') || !lower.includes('</html>')) {
+    return false;
+  }
+  try {
+    const $ = cheerio.load(html);
+    const title = ($('title').first().text() || '').trim();
+    if (!title) return false;
+    if (
+      /^(?:500|404|403|error|internal server error|not found|just a moment|attention required|access denied|service unavailable)\b/i.test(
+        title
+      ) ||
+      /internal server error|error crítico|critical error|account suspended|sitio suspendido|en mantenimiento/i.test(
+        title
+      )
+    ) {
+      return false;
+    }
+
+    $('script, style, noscript, svg').remove();
+    const visibleText = ($('body').text() || '').replace(/\s+/g, ' ').trim();
+    if (visibleText.length < 300) return false;
+    if (
+      /there has been a critical error on this website|ha habido un error crítico en esta web|fatal error:|parse error:|500 internal server error|error establishing a database connection|error al establecer una conexión con la base de datos/i.test(
+        visibleText
+      )
+    ) {
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
   const startTime = Date.now();
   const browserHeaders = {
@@ -437,32 +476,62 @@ async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
   const httpFallbackUrl = targetUrl.replace(/^https:\/\//i, 'http://');
 
   const httpsAttempt = await fetchWithHeaderFallback(primaryHttpsUrl, timeoutMs);
-  if (httpsAttempt && typeof httpsAttempt.status === 'number' && httpsAttempt.status < 400) {
+  if (httpsAttempt && typeof httpsAttempt.status === 'number') {
     const hasValidSsl = httpsAttempt.finalUrl.toLowerCase().startsWith('https://');
-    return {
-      reachable: true,
-      statusCode: httpsAttempt.status,
-      loadTimeMs: httpsAttempt.loadTimeMs,
-      finalUrl: httpsAttempt.finalUrl,
-      hasValidSsl,
-      html: httpsAttempt.html,
-      error: hasValidSsl ? null : 'Sin certificado SSL válido (Redirige a HTTP)'
-    };
+    if (httpsAttempt.status < 400) {
+      return {
+        reachable: true,
+        statusCode: httpsAttempt.status,
+        loadTimeMs: httpsAttempt.loadTimeMs,
+        finalUrl: httpsAttempt.finalUrl,
+        hasValidSsl,
+        html: httpsAttempt.html,
+        softErrorWarning: null,
+        error: hasValidSsl ? null : 'Sin certificado SSL válido (Redirige a HTTP)'
+      };
+    }
+    if (isRenderedHtmlDespiteServerError(httpsAttempt.status, httpsAttempt.html)) {
+      return {
+        reachable: true,
+        statusCode: httpsAttempt.status,
+        loadTimeMs: httpsAttempt.loadTimeMs,
+        finalUrl: httpsAttempt.finalUrl,
+        hasValidSsl,
+        html: httpsAttempt.html,
+        softErrorWarning: 'Responde HTTP 500 interno (sí carga en navegador)',
+        error: hasValidSsl ? null : 'Sin certificado SSL válido (Redirige a HTTP)'
+      };
+    }
   }
 
   // Si HTTPS falló (error de certificado/puerto 443) o devolvió >= 400, probamos con HTTP
   const httpRes = await fetchWithHeaderFallback(httpFallbackUrl, 7000);
-  if (httpRes && typeof httpRes.status === 'number' && httpRes.status < 400) {
+  if (httpRes && typeof httpRes.status === 'number') {
     const redirectedToHttps = httpRes.finalUrl.toLowerCase().startsWith('https://');
-    return {
-      reachable: true,
-      statusCode: httpRes.status,
-      loadTimeMs: Date.now() - startTime,
-      finalUrl: httpRes.finalUrl,
-      hasValidSsl: redirectedToHttps,
-      html: httpRes.html,
-      error: redirectedToHttps ? null : 'Sin certificado SSL válido (Solo HTTP)'
-    };
+    if (httpRes.status < 400) {
+      return {
+        reachable: true,
+        statusCode: httpRes.status,
+        loadTimeMs: Date.now() - startTime,
+        finalUrl: httpRes.finalUrl,
+        hasValidSsl: redirectedToHttps,
+        html: httpRes.html,
+        softErrorWarning: null,
+        error: redirectedToHttps ? null : 'Sin certificado SSL válido (Solo HTTP)'
+      };
+    }
+    if (isRenderedHtmlDespiteServerError(httpRes.status, httpRes.html)) {
+      return {
+        reachable: true,
+        statusCode: httpRes.status,
+        loadTimeMs: Date.now() - startTime,
+        finalUrl: httpRes.finalUrl,
+        hasValidSsl: redirectedToHttps,
+        html: httpRes.html,
+        softErrorWarning: 'Responde HTTP 500 interno (sí carga en navegador)',
+        error: redirectedToHttps ? null : 'Sin certificado SSL válido (Solo HTTP)'
+      };
+    }
   }
 
   if (httpsAttempt && typeof httpsAttempt.status === 'number') {
@@ -473,6 +542,7 @@ async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
       finalUrl: httpsAttempt.finalUrl,
       hasValidSsl: httpsAttempt.finalUrl.toLowerCase().startsWith('https://'),
       html: httpsAttempt.html || '',
+      softErrorWarning: null,
       error: `HTTP ${httpsAttempt.status}`
     };
   }
@@ -485,6 +555,7 @@ async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
     finalUrl: targetUrl,
     hasValidSsl: false,
     html: '',
+    softErrorWarning: null,
     error: err?.cause?.code || err?.message || 'Sitio caído o dominio vencido'
   };
 }
@@ -514,6 +585,7 @@ async function auditBusinessWebsite(rawUrl) {
     hasMxRecords: false,
     mxProvider: 'No aplica',
     socialLinks: {},
+    softErrorWarning: null,
     error: null
   };
 
@@ -583,6 +655,7 @@ async function auditBusinessWebsite(rawUrl) {
   baseAudit.hasValidSsl = fetchResult.hasValidSsl;
   baseAudit.loadTimeMs = fetchResult.loadTimeMs;
   baseAudit.isSlow = fetchResult.loadTimeMs > 4000;
+  baseAudit.softErrorWarning = fetchResult.softErrorWarning || null;
   baseAudit.error = fetchResult.error;
   baseAudit.hasMxRecords = mxResult.hasMx;
   baseAudit.mxProvider = mxResult.mxProvider;
@@ -655,5 +728,8 @@ module.exports = {
   classifyWebsiteUrl,
   auditBusinessWebsite,
   extractEmailsFromHtml,
-  FREE_BUILDER_DOMAINS
+  isRenderedHtmlDespiteServerError,
+  FREE_BUILDER_DOMAINS,
+  SHORTENER_DOMAINS,
+  SOCIAL_DOMAINS
 };

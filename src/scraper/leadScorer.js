@@ -374,6 +374,11 @@ function scoreAndBuildPitch(rawLead, audit) {
     opportunities.push('Migrar de plataforma gratuita a dominio corporativo propio con SSL');
   } else {
     // Tiene dominio propio y carga: revisamos vulnerabilidades y brechas
+    if (audit.softErrorWarning) {
+      painTags.push('Error HTTP 500 interno (SEO)');
+      opportunities.push('Corregir código HTTP 500 interno que afecta el SEO en Google aunque la página sí carga');
+    }
+
     if (!audit.hasValidSsl) {
       score += 36;
       primaryOpportunity = 'NO_SSL';

@@ -230,32 +230,166 @@ function computeAuditChange(existing, incoming, source = 'scrape') {
   };
 }
 
+function normalizeNameForDedup(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function getPhoneTail(lead) {
+  const clean =
+    lead?.phoneClean || normalizeColombianPhone(lead?.phone || '').clean || '';
+  return String(clean).slice(-7);
+}
+
+function getCustomDomainDedupKey(lead) {
+  if (!lead) return '';
+  const {
+    classifyWebsiteUrl,
+    FREE_BUILDER_DOMAINS,
+    SHORTENER_DOMAINS,
+    SOCIAL_DOMAINS
+  } = require('../scraper/websiteAuditor');
+
+  let urlType = lead.audit?.urlType || '';
+  let hostname = (lead.audit?.hostname || '').toLowerCase().replace(/^www\./, '');
+
+  if ((!urlType || !hostname) && lead.website) {
+    const classified = classifyWebsiteUrl(lead.website);
+    urlType = classified.type;
+    hostname = (classified.hostname || '').toLowerCase().replace(/^www\./, '');
+  }
+
+  if (urlType !== 'CUSTOM_DOMAIN' || !hostname) return '';
+
+  const isExcluded = (list) =>
+    Array.isArray(list) && list.some((d) => hostname === d || hostname.endsWith('.' + d));
+
+  if (
+    isExcluded(SHORTENER_DOMAINS) ||
+    isExcluded(SOCIAL_DOMAINS) ||
+    isExcluded(FREE_BUILDER_DOMAINS)
+  ) {
+    return '';
+  }
+
+  return hostname;
+}
+
+function buildBranchEntry(lead) {
+  if (!lead) return null;
+  const address = String(lead.address || '').trim();
+  const phone = String(lead.phone || '').trim();
+  const mapsUrl = String(lead.mapsUrl || '').trim();
+  if (!address && !phone && !mapsUrl) return null;
+  return {
+    address,
+    phone,
+    reviewsCount: Number(lead.reviewsCount) || 0,
+    rating: Number(lead.rating) || 0,
+    mapsUrl
+  };
+}
+
+function mergeBranchesLists(primaryLead, candidateBranches) {
+  const primaryMaps = String(primaryLead?.mapsUrl || '').trim();
+  const primaryAddr = String(primaryLead?.address || '').trim().toLowerCase();
+  const byKey = new Map();
+
+  for (const raw of candidateBranches || []) {
+    if (!raw) continue;
+    const entry = {
+      address: String(raw.address || '').trim(),
+      phone: String(raw.phone || '').trim(),
+      reviewsCount: Number(raw.reviewsCount) || 0,
+      rating: Number(raw.rating) || 0,
+      mapsUrl: String(raw.mapsUrl || '').trim()
+    };
+    if (!entry.address && !entry.mapsUrl && !entry.phone) continue;
+
+    const isSameAsPrimary =
+      (primaryMaps && entry.mapsUrl && entry.mapsUrl === primaryMaps) ||
+      (!entry.mapsUrl && primaryAddr && entry.address.toLowerCase() === primaryAddr);
+    if (isSameAsPrimary) continue;
+
+    const key = entry.mapsUrl || entry.address.toLowerCase();
+    const prev = byKey.get(key);
+    if (!prev || entry.reviewsCount > prev.reviewsCount) {
+      byKey.set(key, entry);
+    }
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => (b.reviewsCount || 0) - (a.reviewsCount || 0))
+    .slice(0, 10);
+}
+
 /**
- * Inserta o actualiza un prospecto preservando su estado CRM y notas si ya existía
+ * Inserta o actualiza un prospecto preservando su estado CRM y notas si ya existía.
+ * Consolida distintas sedes de la misma empresa si comparten dominio propio o nombre+teléfono.
  */
 function upsertLead(leadData, options = {}) {
   const leads = loadLeads();
   const key = generateLeadKey(leadData);
-  const existingIdx = leads.findIndex(
+  let existingIdx = leads.findIndex(
     (l) => l.dedupKey === key || (l.id && l.id === leadData.id)
   );
+
+  if (existingIdx === -1) {
+    const incomingDomainKey = getCustomDomainDedupKey(leadData);
+    const incomingName = normalizeNameForDedup(leadData.name);
+    const incomingPhone = getPhoneTail(leadData);
+
+    existingIdx = leads.findIndex((l) => {
+      if (incomingDomainKey && getCustomDomainDedupKey(l) === incomingDomainKey) {
+        return true;
+      }
+      if (incomingName.length >= 6 && incomingPhone.length >= 7) {
+        return (
+          normalizeNameForDedup(l.name) === incomingName &&
+          getPhoneTail(l) === incomingPhone
+        );
+      }
+      return false;
+    });
+  }
 
   const now = new Date().toISOString();
 
   if (existingIdx >= 0) {
     const existing = leads[existingIdx];
-    const auditChange = computeAuditChange(existing, leadData, options.source || 'scrape');
+    const samePlace =
+      (existing.id && existing.id === leadData.id) || existing.dedupKey === key;
+    const isOtherBranch =
+      !samePlace &&
+      ((leadData.mapsUrl && leadData.mapsUrl !== existing.mapsUrl) ||
+        (leadData.address && leadData.address !== existing.address));
+
+    const incomingReviews = Number(leadData.reviewsCount) || 0;
+    const existingReviews = Number(existing.reviewsCount) || 0;
+    const promoteIncoming = !isOtherBranch || incomingReviews > existingReviews;
+
+    const auditChange = promoteIncoming
+      ? computeAuditChange(existing, leadData, options.source || 'scrape')
+      : null;
     const prevHistory = Array.isArray(existing.auditHistory) ? [...existing.auditHistory] : [];
     const auditHistory = auditChange ? [...prevHistory, auditChange].slice(-15) : prevHistory;
     const hasUnreadAuditChange = auditChange
       ? options.markUnread !== false
       : Boolean(existing.hasUnreadAuditChange);
 
-    const updated = {
+    const primaryFields = promoteIncoming ? leadData : {};
+    const secondaryBranch = isOtherBranch
+      ? buildBranchEntry(promoteIncoming ? existing : leadData)
+      : null;
+
+    const baseMerged = {
       ...existing,
-      ...leadData,
+      ...primaryFields,
       id: existing.id,
-      dedupKey: key,
+      dedupKey: promoteIncoming ? key : existing.dedupKey || key,
       crmStatus: existing.crmStatus || 'nuevo',
       notes: existing.notes || '',
       firstContactedAt: existing.firstContactedAt || existing.lastContactedAt || null,
@@ -268,13 +402,23 @@ function upsertLead(leadData, options = {}) {
       auditHistory,
       lastAuditChange: auditChange || existing.lastAuditChange || null,
       hasUnreadAuditChange,
-      auditedAt: leadData.auditedAt || now,
+      auditedAt: promoteIncoming ? leadData.auditedAt || now : existing.auditedAt || now,
       createdAt: existing.createdAt || now,
       updatedAt: now
     };
+
+    const updated = {
+      ...baseMerged,
+      branches: mergeBranchesLists(baseMerged, [
+        ...(Array.isArray(existing.branches) ? existing.branches : []),
+        ...(Array.isArray(leadData.branches) ? leadData.branches : []),
+        secondaryBranch
+      ])
+    };
+
     leads[existingIdx] = updated;
     saveLeads(leads);
-    return { lead: updated, isNew: false, auditChange };
+    return { lead: updated, isNew: false, auditChange, mergedBranch: isOtherBranch };
   } else {
     const newLead = {
       id: crypto.randomUUID(),
@@ -287,6 +431,7 @@ function upsertLead(leadData, options = {}) {
       nextFollowUpAt: null,
       followUpRuleVersion: FOLLOWUP_RULE_VERSION,
       contactHistory: [],
+      branches: Array.isArray(leadData.branches) ? leadData.branches : [],
       auditHistory: [],
       lastAuditChange: null,
       hasUnreadAuditChange: false,
@@ -297,7 +442,7 @@ function upsertLead(leadData, options = {}) {
     };
     leads.unshift(newLead);
     saveLeads(leads);
-    return { lead: newLead, isNew: true, auditChange: null };
+    return { lead: newLead, isNew: true, auditChange: null, mergedBranch: false };
   }
 }
 
@@ -433,6 +578,7 @@ function updateLeadCrm(id, updates) {
       nextFollowUpAt: updatedLead.nextFollowUpAt !== undefined ? updatedLead.nextFollowUpAt : null,
       followUpRuleVersion: updatedLead.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
       contactHistory: Array.isArray(updatedLead.contactHistory) ? updatedLead.contactHistory : [],
+      branches: Array.isArray(existing.branches) ? existing.branches : [],
       customPitch: updatedLead.customPitch,
       auditHistory: Array.isArray(existing.auditHistory) ? existing.auditHistory : [],
       lastAuditChange: existing.lastAuditChange || null,
@@ -475,6 +621,7 @@ function updateLeadFull(id, freshLeadData, options = {}) {
     nextFollowUpAt: existing.nextFollowUpAt !== undefined ? existing.nextFollowUpAt : null,
     followUpRuleVersion: existing.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
     contactHistory: Array.isArray(existing.contactHistory) ? existing.contactHistory : [],
+    branches: Array.isArray(existing.branches) ? existing.branches : [],
     customPitch: existing.customPitch,
     auditHistory,
     lastAuditChange: auditChange || existing.lastAuditChange || null,
@@ -617,6 +764,7 @@ function rescoreAndMigrateLeads(options = {}) {
       nextFollowUpAt,
       followUpRuleVersion: FOLLOWUP_RULE_VERSION,
       contactHistory,
+      branches: Array.isArray(lead.branches) ? lead.branches : [],
       auditHistory: Array.isArray(lead.auditHistory) ? lead.auditHistory : [],
       lastAuditChange: lead.lastAuditChange || null,
       hasUnreadAuditChange: Boolean(lead.hasUnreadAuditChange),
@@ -626,6 +774,136 @@ function rescoreAndMigrateLeads(options = {}) {
 
   saveLeads(updatedLeads);
   return { total: updatedLeads.length, migrated: updatedLeads.length, leads: updatedLeads };
+}
+
+function deduplicateStoredLeads() {
+  const leads = loadLeads();
+  if (leads.length <= 1) {
+    return { before: leads.length, after: leads.length, removed: 0, mergedGroups: [] };
+  }
+
+  const parent = leads.map((_, idx) => idx);
+  const find = (x) => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  const byDomain = new Map();
+  const byNamePhone = new Map();
+
+  leads.forEach((lead, idx) => {
+    const dom = getCustomDomainDedupKey(lead);
+    if (dom) {
+      if (byDomain.has(dom)) union(byDomain.get(dom), idx);
+      else byDomain.set(dom, idx);
+    }
+    const normName = normalizeNameForDedup(lead.name);
+    const phoneTail = getPhoneTail(lead);
+    if (normName.length >= 6 && phoneTail.length >= 7) {
+      const npKey = `${normName}|${phoneTail}`;
+      if (byNamePhone.has(npKey)) union(byNamePhone.get(npKey), idx);
+      else byNamePhone.set(npKey, idx);
+    }
+  });
+
+  const groupsMap = new Map();
+  leads.forEach((_, idx) => {
+    const root = find(idx);
+    if (!groupsMap.has(root)) groupsMap.set(root, []);
+    groupsMap.get(root).push(leads[idx]);
+  });
+
+  const deduped = [];
+  const mergedGroups = [];
+
+  for (const group of groupsMap.values()) {
+    if (group.length === 1) {
+      deduped.push(group[0]);
+      continue;
+    }
+
+    const byReviewsDesc = [...group].sort(
+      (a, b) => (Number(b.reviewsCount) || 0) - (Number(a.reviewsCount) || 0)
+    );
+    const primaryBranch = byReviewsDesc[0];
+    const crmDonor =
+      group.find(
+        (l) =>
+          (l.crmStatus && l.crmStatus !== 'nuevo') ||
+          (l.followUpCount || 0) > 0 ||
+          Boolean(l.notes && l.notes.trim())
+      ) || primaryBranch;
+
+    const mergedNotes = [
+      ...new Set(group.map((l) => String(l.notes || '').trim()).filter(Boolean))
+    ].join('\n');
+
+    const mergedContactHistory = group
+      .flatMap((l) => (Array.isArray(l.contactHistory) ? l.contactHistory : []))
+      .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+      .slice(-20);
+
+    const candidateBranches = [
+      ...group.flatMap((l) => (Array.isArray(l.branches) ? l.branches : [])),
+      ...group.map(buildBranchEntry)
+    ];
+
+    const canonical = {
+      ...crmDonor,
+      ...primaryBranch,
+      id: crmDonor.id,
+      dedupKey: primaryBranch.dedupKey || crmDonor.dedupKey,
+      crmStatus: crmDonor.crmStatus || 'nuevo',
+      notes: mergedNotes,
+      firstContactedAt: crmDonor.firstContactedAt || null,
+      lastContactedAt: crmDonor.lastContactedAt || null,
+      followUpCount: typeof crmDonor.followUpCount === 'number' ? crmDonor.followUpCount : 0,
+      nextFollowUpAt: crmDonor.nextFollowUpAt !== undefined ? crmDonor.nextFollowUpAt : null,
+      followUpRuleVersion: crmDonor.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
+      contactHistory: mergedContactHistory,
+      customPitch: crmDonor.customPitch,
+      auditHistory:
+        Array.isArray(primaryBranch.auditHistory) && primaryBranch.auditHistory.length > 0
+          ? primaryBranch.auditHistory
+          : Array.isArray(crmDonor.auditHistory)
+          ? crmDonor.auditHistory
+          : [],
+      lastAuditChange: primaryBranch.lastAuditChange || crmDonor.lastAuditChange || null,
+      hasUnreadAuditChange: group.some((l) => Boolean(l.hasUnreadAuditChange)),
+      branches: mergeBranchesLists(primaryBranch, candidateBranches),
+      updatedAt: new Date().toISOString()
+    };
+
+    deduped.push(canonical);
+    mergedGroups.push({
+      name: canonical.name,
+      domain: getCustomDomainDedupKey(canonical) || null,
+      count: group.length,
+      keptId: canonical.id,
+      keptAddress: canonical.address,
+      keptReviews: canonical.reviewsCount || 0,
+      branchesCount: canonical.branches.length
+    });
+  }
+
+  if (deduped.length !== leads.length) {
+    saveLeads(deduped);
+  }
+
+  return {
+    before: leads.length,
+    after: deduped.length,
+    removed: leads.length - deduped.length,
+    mergedGroups
+  };
 }
 
 function deleteLead(id) {
@@ -691,6 +969,8 @@ module.exports = {
   updateLeadCrm,
   updateLeadFull,
   rescoreAndMigrateLeads,
+  deduplicateStoredLeads,
+  getCustomDomainDedupKey,
   deleteLead,
   clearLeads,
   loadProgress,

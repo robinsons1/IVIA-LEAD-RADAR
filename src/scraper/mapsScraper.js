@@ -308,13 +308,19 @@ async function runLeadPipeline(options = {}, onEvent = null) {
           audit
         };
 
-        const { lead: savedLead, isNew, auditChange } = upsertLead(fullLead, {
+        const { lead: savedLead, isNew, auditChange, mergedBranch } = upsertLead(fullLead, {
           source: 'scrape',
           markUnread: true
         });
         results.push(savedLead);
 
-        if (!isNew && auditChange) {
+        if (mergedBranch) {
+          logMessage(
+            'info',
+            `   ↳ Otra sede de "${savedLead.name}" consolidada (${1 + (savedLead.branches?.length || 0)} sedes en total, sin duplicar).`,
+            emit
+          );
+        } else if (!isNew && auditChange) {
           if (auditChange.kind === 'worsened') {
             logMessage(
               'warn',

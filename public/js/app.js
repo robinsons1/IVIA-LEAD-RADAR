@@ -481,6 +481,13 @@ function renderTable() {
               <span>·</span>
               <span>${escapeHtml(lead.city || '')}</span>
               ${
+                (lead.branches?.length || 0) > 0
+                  ? `<span>·</span><span title="Sedes consolidadas bajo el mismo dominio">🏢 ${
+                      1 + lead.branches.length
+                    } sedes</span>`
+                  : ''
+              }
+              ${
                 lead.mapsUrl
                   ? `<a href="${escapeHtml(safeHttpUrl(lead.mapsUrl))}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:600;">Maps ↗</a>`
                   : ''
@@ -860,6 +867,33 @@ function renderLeadInfoCard(lead) {
              </div>`
           : ''
       }
+      ${
+        Array.isArray(lead.branches) && lead.branches.length > 0
+          ? `<div class="lead-info-item full-width">
+               <span class="lead-info-label">🏢 Otras sedes de esta empresa (${lead.branches.length})</span>
+               <div style="display:flex;flex-direction:column;gap:0.3rem;">
+                 ${lead.branches
+                   .map((b) => {
+                     const bMaps = safeHttpUrl(b.mapsUrl || '');
+                     const parts = [
+                       b.address || 'Sin dirección',
+                       b.phone ? `Tel: ${b.phone}` : '',
+                       b.reviewsCount ? `${b.reviewsCount} reseñas` : ''
+                     ].filter(Boolean);
+                     return `<div class="lead-info-row" style="font-size:0.75rem;color:#475569;">
+                       <span>• ${escapeHtml(parts.join(' · '))}</span>
+                       ${
+                         bMaps
+                           ? `<a href="${escapeHtml(bMaps)}" target="_blank" rel="noopener noreferrer" class="lead-info-link">Maps ↗</a>`
+                           : ''
+                       }
+                     </div>`;
+                   })
+                   .join('')}
+               </div>
+             </div>`
+          : ''
+      }
     </div>
   `;
 }
@@ -955,7 +989,9 @@ function openPitchModal(leadId, options = {}) {
       : audit.urlType === 'SOCIAL_ONLY'
       ? `Solo ${audit.hostname}`
       : audit.reachable
-      ? `${audit.hasValidSsl ? 'HTTPS Seguro' : '⚠️ Sin SSL'} (${audit.loadTimeMs || 0}ms)`
+      ? `${audit.hasValidSsl ? 'HTTPS Seguro' : '⚠️ Sin SSL'} (${audit.loadTimeMs || 0}ms${
+          audit.softErrorWarning ? ` · ⚠️ HTTP ${audit.statusCode} interno` : ''
+        })`
       : `Caído (${audit.error || 'Error'})`;
 
   els.modalAuditGrid.innerHTML = `

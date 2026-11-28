@@ -979,7 +979,7 @@ code {
 
 .pitch-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.45rem;
 }
 
@@ -1326,10 +1326,32 @@ code {
   color: var(--blue-600);
 }
 
+.chip-btn.chip-primary {
+  background: var(--blue-50);
+  border-color: #93c5fd;
+  color: var(--blue-600);
+}
+
+.chip-btn.chip-primary:hover {
+  background: #dbeafe;
+  border-color: var(--blue-600);
+}
+
 .chip-btn.chip-clear:hover {
   background: var(--red-50);
   border-color: #fecaca;
   color: var(--red-600);
+}
+
+.followup-calendar-hint {
+  font-size: 0.72rem;
+  color: var(--slate-600);
+  line-height: 1.35;
+}
+
+.followup-calendar-hint.is-adjusted {
+  color: #b45309;
+  font-weight: 600;
 }
 
 .contact-history-line {

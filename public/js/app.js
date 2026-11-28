@@ -1,3 +1,17 @@
+const {
+  toColombiaDateStr,
+  getColombiaTodayStr,
+  addCalendarDaysYmd,
+  isBusinessDay,
+  getNonBusinessReason,
+  nextBusinessDay,
+  addBusinessDays,
+  countBusinessDaysBetween,
+  getSkippedNonBusinessDays,
+  getNextColombianHoliday,
+  formatShortDateCO
+} = window.ColombiaCalendar;
+
 let allLeads = [];
 let activeFilter = 'ALL';
 let currentModalLead = null;
@@ -29,6 +43,7 @@ const els = {
   statTotal: document.getElementById('stat-total'),
   statDueFollowUp: document.getElementById('stat-due-followup'),
   badgeDueFollowUp: document.getElementById('badge-due-followup'),
+  subDueFollowUp: document.getElementById('sub-due-followup'),
   kpiCardDue: document.getElementById('kpi-card-due'),
   statNoWeb: document.getElementById('stat-no-website'),
   statSocial: document.getElementById('stat-social-only'),
@@ -64,6 +79,7 @@ const els = {
   modalPitchSection: document.getElementById('modal-pitch-section'),
   modalPitchTextarea: document.getElementById('modal-pitch-textarea'),
   modalFollowUpDate: document.getElementById('modal-followup-date'),
+  modalFollowUpHint: document.getElementById('modal-followup-hint'),
   btnGcalReminder: document.getElementById('btn-gcal-reminder'),
   modalContactHistory: document.getElementById('modal-contact-history'),
   modalNotesInput: document.getElementById('modal-notes-input'),
@@ -103,35 +119,17 @@ function safeHttpUrl(rawUrl) {
 }
 
 function toLocalDateStr(dateInput = new Date(), addDays = 0) {
-  const d = dateInput instanceof Date ? new Date(dateInput.getTime()) : new Date(dateInput);
-  if (Number.isNaN(d.getTime())) return '';
-  if (addDays) d.setDate(d.getDate() + Number(addDays));
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  const baseYmd = toColombiaDateStr(dateInput);
+  if (!baseYmd) return '';
+  return addDays ? addCalendarDaysYmd(baseYmd, addDays) || '' : baseYmd;
 }
 
 function getLocalTodayStr() {
-  return toLocalDateStr(new Date(), 0);
-}
-
-function diffDaysFromToday(dateStr) {
-  if (!dateStr) return null;
-  const parts = String(dateStr).split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
-  const target = new Date(parts[0], parts[1] - 1, parts[2]);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+  return getColombiaTodayStr();
 }
 
 function formatShortDate(dateStr) {
-  if (!dateStr) return '';
-  const parts = String(dateStr).split('-').map(Number);
-  if (parts.length !== 3) return dateStr;
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+  return formatShortDateCO(dateStr);
 }
 
 function getBrowserGreeting() {
@@ -149,10 +147,10 @@ function adaptGreeting(text) {
     .replace(/^Hola de nuevo,\s+(?:buenos días|buenas tardes|buenas noches)\./i, `Hola de nuevo, ${g}.`);
 }
 
-function isLeadDueFollowUp(lead, todayStr = getLocalTodayStr()) {
+function isLeadDueFollowUp(lead, todayStr = getColombiaTodayStr()) {
   return Boolean(
     lead.nextFollowUpAt &&
-      lead.nextFollowUpAt <= todayStr &&
+      nextBusinessDay(lead.nextFollowUpAt, true) <= todayStr &&
       ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus)
   );
 }
@@ -239,7 +237,7 @@ function updateJobStatusUI(job) {
 }
 
 function renderStats() {
-  const today = getLocalTodayStr();
+  const today = getColombiaTodayStr();
   const dueCount = allLeads.filter((l) => isLeadDueFollowUp(l, today)).length;
 
   els.statTotal.textContent = allLeads.length;
@@ -253,6 +251,22 @@ function renderStats() {
     els.kpiCardDue.classList.remove('has-due');
     els.badgeDueFollowUp.className = 'kpi-badge emerald';
     els.badgeDueFollowUp.textContent = 'Al día';
+  }
+
+  if (els.subDueFollowUp) {
+    if (!isBusinessDay(today)) {
+      const rawReason = getNonBusinessReason(today) || 'Día no hábil';
+      const formattedReason = rawReason.startsWith('Festivo')
+        ? `f${rawReason.slice(1)}`
+        : rawReason.toLowerCase();
+      const nextBiz = nextBusinessDay(today, true);
+      els.subDueFollowUp.textContent = `Hoy es ${formattedReason} · Próx. hábil: ${formatShortDateCO(nextBiz)}`;
+    } else {
+      const nextHoliday = getNextColombianHoliday(today);
+      els.subDueFollowUp.textContent = nextHoliday
+        ? `72h hábiles (L-V sin festivos CO) · Próx. festivo: ${formatShortDateCO(nextHoliday.date)}`
+        : '72h hábiles (L-V sin festivos CO)';
+    }
   }
 
   els.statNoWeb.textContent = allLeads.filter((l) => l.primaryOpportunity === 'NO_WEBSITE').length;
@@ -356,25 +370,46 @@ function getFilteredLeads() {
 
 function buildFollowUpBadgeHtml(lead) {
   const count = lead.followUpCount || 0;
-  const nextTouch = Math.min(4, count + 1);
-  const diff = diffDaysFromToday(lead.nextFollowUpAt);
+  const today = getColombiaTodayStr();
 
   if (
     lead.nextFollowUpAt &&
-    ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus) &&
-    diff !== null
+    ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus)
   ) {
-    if (diff < 0) {
-      return `<div class="followup-pill overdue">⚠️ Vencido hace ${Math.abs(diff)}d · T${nextTouch}</div>`;
+    const dueDate = nextBusinessDay(lead.nextFollowUpAt, true);
+    if (!dueDate) return '';
+
+    if (dueDate < today) {
+      const bizOverdue = Math.abs(countBusinessDaysBetween(today, dueDate) || 0);
+      if (bizOverdue === 0) {
+        return `<div class="followup-pill overdue">⚠️ Pendiente (${escapeHtml(formatShortDateCO(dueDate))}) · Recordatorio 72h</div>`;
+      }
+      return `<div class="followup-pill overdue">⚠️ Vencido ${bizOverdue}d ${bizOverdue === 1 ? 'hábil' : 'hábiles'} · Recordatorio 72h</div>`;
     }
-    if (diff === 0) {
-      return `<div class="followup-pill due-today">⏰ Hoy toca Toque ${nextTouch}</div>`;
+
+    if (dueDate === today) {
+      return `<div class="followup-pill due-today">⏰ Hoy toca Recordatorio (72h hábiles)</div>`;
     }
-    return `<div class="followup-pill upcoming">Toque ${count} · en ${diff}d (${escapeHtml(formatShortDate(lead.nextFollowUpAt))})</div>`;
+
+    if (!isBusinessDay(today)) {
+      const nextBiz = nextBusinessDay(today, true);
+      if (dueDate === nextBiz) {
+        return `<div class="followup-pill upcoming">Recordatorio · próx. hábil (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
+      }
+      const bizLeft = (countBusinessDaysBetween(nextBiz, dueDate) || 0) + 1;
+      return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${bizLeft === 1 ? 'hábil' : 'hábiles'} (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
+    }
+
+    const bizLeft = countBusinessDaysBetween(today, dueDate) || 0;
+    return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${bizLeft === 1 ? 'hábil' : 'hábiles'} (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
   }
 
-  if (count > 0 && lead.crmStatus === 'contactado') {
-    return `<div class="followup-pill done">✓ ${count} ${count === 1 ? 'toque' : 'toques'}</div>`;
+  if (count >= 2 && lead.crmStatus === 'contactado') {
+    return `<div class="followup-pill done">✓ Ciclo completo (2/2)</div>`;
+  }
+
+  if (count === 1 && lead.crmStatus === 'contactado') {
+    return `<div class="followup-pill done">✓ Contacto 1 · sin alerta</div>`;
   }
 
   return '';
@@ -409,9 +444,8 @@ function renderTable() {
         (extraTagsCount > 0 ? `<span class="sub-tag sub-tag-more">+${extraTagsCount}</span>` : '');
 
       const isDue = isLeadDueFollowUp(lead, today);
-      const nextTouch = Math.min(4, (lead.followUpCount || 0) + 1);
       const actionBtnClass = isDue ? 'btn-followup' : 'btn-whatsapp';
-      const actionBtnText = isDue ? `🔔 Seguim. T${nextTouch}` : '💬 Pitch / WA';
+      const actionBtnText = isDue ? '🔔 Recordatorio 72h' : '💬 Pitch / WA';
 
       const lastChange = lead.lastAuditChange;
       let changePillHtml = '';
@@ -565,48 +599,87 @@ function getStagePitchText(lead, stage) {
   const cadence = lead.pitches?.cadence || {};
   const map = {
     1: cadence.stage1 || lead.pitches?.whatsappDirect || '',
-    2: cadence.stage2 || '',
-    3: cadence.stage3 || lead.pitches?.whatsappAutomation || '',
-    4: cadence.stage4 || ''
+    2: cadence.stage2 || ''
   };
   return adaptGreeting(map[stage] || map[1] || '');
 }
 
 function setActiveStageTab(stage) {
-  currentStage = stage;
+  currentStage = stage === 2 ? 2 : 1;
   document.querySelectorAll('.pitch-tab').forEach((tab) => {
-    tab.classList.toggle('active', Number(tab.dataset.stage) === stage);
+    tab.classList.toggle('active', Number(tab.dataset.stage) === currentStage);
   });
   document.querySelectorAll('.reply-chip').forEach((chip) => chip.classList.remove('active'));
-  els.btnSendWhatsappModal.querySelector('span').textContent = `Enviar por WhatsApp (Toque ${stage}) →`;
+  els.btnSendWhatsappModal.querySelector('span').textContent =
+    currentStage === 2
+      ? 'Enviar Recordatorio 72h por WhatsApp →'
+      : 'Enviar por WhatsApp (Contacto 1) →';
+}
+
+function renderFollowUpHint(lead, adjustedNotice = '') {
+  if (!els.modalFollowUpHint) return;
+  els.modalFollowUpHint.classList.remove('is-adjusted');
+
+  if (adjustedNotice) {
+    els.modalFollowUpHint.classList.add('is-adjusted');
+    els.modalFollowUpHint.textContent = adjustedNotice;
+    return;
+  }
+
+  const targetDate = els.modalFollowUpDate.value;
+  if (targetDate) {
+    const refStart = lead?.lastContactedAt
+      ? toColombiaDateStr(lead.lastContactedAt)
+      : getColombiaTodayStr();
+    const skipped =
+      refStart && refStart < targetDate ? getSkippedNonBusinessDays(refStart, targetDate) : [];
+    const skippedHolidays = skipped.filter((s) => s.isHoliday);
+    const formatted = formatShortDateCO(targetDate);
+
+    if (skippedHolidays.length > 0) {
+      const holidayNames = skippedHolidays
+        .map((h) => `${h.holidayName} (${formatShortDateCO(h.date)})`)
+        .join(', ');
+      els.modalFollowUpHint.textContent = `📅 Alerta programada para ${formatted} · 🎉 Salta festivo: ${holidayNames}`;
+    } else {
+      els.modalFollowUpHint.textContent = `📅 Día hábil en Colombia: ${formatted} (excluye sábados, domingos y festivos).`;
+    }
+    return;
+  }
+
+  const count = lead?.followUpCount || 0;
+  if (count >= 2) {
+    els.modalFollowUpHint.textContent =
+      '✓ Ciclo completado (Contacto 1 + Recordatorio 72h enviados). Sin más alertas automáticas.';
+  } else {
+    els.modalFollowUpHint.textContent =
+      'Al enviar Contacto 1 se programará el recordatorio automático a 72h hábiles (L-V sin festivos CO).';
+  }
 }
 
 function updateModalGcalHref() {
   if (!currentModalLead) return;
   const name = currentModalLead.cleanName || currentModalLead.name;
-  const targetDateStr = els.modalFollowUpDate.value || toLocalDateStr(new Date(), 3);
+  const targetDateStr = els.modalFollowUpDate.value || addBusinessDays(new Date(), 3);
   const compactDate = targetDateStr.replace(/-/g, '');
-  const nextTouch = Math.min(4, (currentModalLead.followUpCount || 0) + 1);
+  const stageNum = Math.min(2, (currentModalLead.followUpCount || 0) + 1);
+  const stageLabel = stageNum === 1 ? 'Contacto 1' : 'Recordatorio 72h hábiles';
 
-  const dParts = targetDateStr.split('-').map(Number);
-  let endCompact = compactDate;
-  if (dParts.length === 3) {
-    const endD = new Date(dParts[0], dParts[1] - 1, dParts[2] + 1);
-    endCompact = toLocalDateStr(endD, 0).replace(/-/g, '');
-  }
+  const endYmd = addCalendarDaysYmd(targetDateStr, 1) || targetDateStr;
+  const endCompact = endYmd.replace(/-/g, '');
 
   const details = [
     `Prospecto: ${name}`,
     `Teléfono/WA: ${currentModalLead.phone || 'N/A'}`,
     `Diagnóstico: ${currentModalLead.primaryLabel || ''}`,
-    `Toque sugerido: #${nextTouch}`,
+    `Etapa sugerida: ${stageLabel}`,
     `Notas: ${els.modalNotesInput.value || currentModalLead.notes || 'Ninguna'}`,
     `Abrir CRM local: http://localhost:3000`
   ].join('\n');
 
   const url =
     `https://calendar.google.com/calendar/render?action=TEMPLATE` +
-    `&text=${encodeURIComponent(`Seguimiento IVIA (T${nextTouch}): ${name}`)}` +
+    `&text=${encodeURIComponent(`Recordatorio IVIA (72h hábiles): ${name}`)}` +
     `&dates=${compactDate}/${endCompact}` +
     `&details=${encodeURIComponent(details)}`;
 
@@ -654,9 +727,10 @@ function renderContactHistory(lead) {
     return;
   }
   const items = history.slice(-4).map((h) => {
-    const localDay = formatShortDate(toLocalDateStr(new Date(h.date), 0));
+    const localDay = formatShortDateCO(toColombiaDateStr(h.date));
     const ch = h.channel === 'email' ? 'Correo' : 'WA';
-    return `T${h.stage || 1} (${ch} · ${localDay})`;
+    const stageTxt = Number(h.stage) >= 2 ? 'Recordatorio 72h' : 'Contacto 1';
+    return `${stageTxt} (${ch} · ${localDay})`;
   });
   els.modalContactHistory.textContent = `Historial (${history.length}): ${items.join(' → ')}`;
 }
@@ -941,7 +1015,7 @@ function openPitchModal(leadId, options = {}) {
   }
 
   const count = lead.followUpCount || 0;
-  const defaultStage = count === 0 ? 1 : count === 1 ? 2 : count === 2 ? 3 : 4;
+  const defaultStage = count === 0 ? 1 : 2;
   setActiveStageTab(defaultStage);
 
   els.modalPitchTextarea.value =
@@ -951,6 +1025,7 @@ function openPitchModal(leadId, options = {}) {
 
   els.modalFollowUpDate.value = lead.nextFollowUpAt || '';
   userEditedFollowUpDate = false;
+  renderFollowUpHint(lead);
 
   els.modalNotesInput.value = lead.notes || '';
   els.modalCrmSelect.value = lead.crmStatus || 'nuevo';
@@ -1100,15 +1175,30 @@ document.querySelectorAll('.reply-chip').forEach((chip) => {
 
 document.querySelectorAll('.followup-quick-btns .chip-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const days = Number(btn.dataset.days) || 0;
-    els.modalFollowUpDate.value = days > 0 ? toLocalDateStr(new Date(), days) : '';
+    const bizDays = Number(btn.dataset.bizDays) || 0;
+    els.modalFollowUpDate.value = bizDays > 0 ? addBusinessDays(new Date(), bizDays) : '';
     userEditedFollowUpDate = true;
+    renderFollowUpHint(currentModalLead);
     updateModalGcalHref();
   });
 });
 
 els.modalFollowUpDate.addEventListener('change', () => {
+  const raw = els.modalFollowUpDate.value;
+  let adjustedNotice = '';
+  if (raw && !isBusinessDay(raw)) {
+    const reason = getNonBusinessReason(raw) || 'día no hábil';
+    const moved = nextBusinessDay(raw, true);
+    els.modalFollowUpDate.value = moved;
+    adjustedNotice = `↪️ ${formatShortDateCO(raw)} es ${reason} en Colombia; movido al siguiente día hábil (${formatShortDateCO(moved)}).`;
+    showToast({
+      title: '📅 Fecha ajustada a día hábil',
+      message: `${formatShortDateCO(raw)} (${reason}) → ${formatShortDateCO(moved)}`,
+      variant: 'info'
+    });
+  }
   userEditedFollowUpDate = true;
+  renderFollowUpHint(currentModalLead, adjustedNotice);
   updateModalGcalHref();
 });
 
@@ -1306,8 +1396,22 @@ async function recordLeadContact(channel) {
     els.modalFollowUpDate.value = lead.nextFollowUpAt || '';
     userEditedFollowUpDate = false;
     renderContactHistory(lead);
+    renderFollowUpHint(lead);
     updateModalGcalHref();
     renderTable();
+    if (lead.nextFollowUpAt) {
+      showToast({
+        title: '⏰ Recordatorio 72h programado',
+        message: `Se alertará el ${formatShortDateCO(lead.nextFollowUpAt)} (3 días hábiles en Colombia).`,
+        variant: 'success'
+      });
+    } else if ((lead.followUpCount || 0) >= 2) {
+      showToast({
+        title: '✅ Ciclo de seguimiento completo (2/2)',
+        message: `Contacto 1 y Recordatorio 72h enviados a ${lead.cleanName || lead.name}.`,
+        variant: 'info'
+      });
+    }
   }
 }
 

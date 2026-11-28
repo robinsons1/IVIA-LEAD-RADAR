@@ -160,7 +160,7 @@ function getGenericEmailProviderLabel(email = '') {
 }
 
 /**
- * Construye la cadencia de 4 toques (0-3-7-15) + 5 respuestas rápidas + correo humano
+ * Construye el flujo de 2 contactos (Contacto 1 + Recordatorio 72h hábiles) + 5 respuestas rápidas + correo humano
  */
 function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
   const cleanName = cleanBusinessName(rawLead.name);
@@ -484,7 +484,7 @@ function scoreAndBuildPitch(rawLead, audit) {
   if (score >= 70) priority = 'ALTA';
   else if (score >= 45) priority = 'MEDIA';
 
-  // 3. Construir Mensajes Personalizados Humanos (Cadencia 0-3-7-15 + Respuestas + Email)
+  // 3. Construir Mensajes Personalizados Humanos (Contacto 1 + Recordatorio 72h hábiles + Respuestas + Email)
   const { cleanName, pitches } = buildColdOutreachTemplates(rawLead, audit, {
     primaryOpportunity,
     primaryLabel,

@@ -1,6 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const {
+  toColombiaDateStr,
+  addCalendarDaysYmd,
+  nextBusinessDay,
+  addBusinessDays
+} = require('../../public/js/colombiaCalendar');
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
@@ -10,38 +16,32 @@ const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
 const LOG_FILE = path.join(OUTPUT_DIR, 'scrape.log');
 
+const FOLLOWUP_BUSINESS_DAYS = 3;
+const MAX_AUTO_FOLLOWUP_TOUCHES = 2;
+const FOLLOWUP_RULE_VERSION = 'co-72h-biz-v1';
+
 function ensureDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 }
 
 /**
- * Formatea una fecha en YYYY-MM-DD usando la hora LOCAL (evita desfase UTC nocturno en Colombia)
+ * Formatea una fecha en YYYY-MM-DD usando la hora oficial de Colombia (America/Bogota)
  */
 function toLocalDateString(dateInput = new Date(), addDays = 0) {
-  const base = dateInput instanceof Date ? new Date(dateInput.getTime()) : new Date(dateInput);
-  if (Number.isNaN(base.getTime())) return null;
-  if (addDays) {
-    base.setDate(base.getDate() + Number(addDays));
-  }
-  const yyyy = base.getFullYear();
-  const mm = String(base.getMonth() + 1).padStart(2, '0');
-  const dd = String(base.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  const baseYmd = toColombiaDateStr(dateInput);
+  if (!baseYmd) return null;
+  return addDays ? addCalendarDaysYmd(baseYmd, addDays) : baseYmd;
 }
 
 /**
- * Cadencia 0 - 3 - 7 - 15:
- * tras toque 1 -> +3d (día 3)
- * tras toque 2 -> +4d (día 7)
- * tras toque 3 -> +8d (día 15)
- * tras toque 4+ -> null (cierre)
+ * Flujo de 2 contactos en días hábiles de Colombia (excluye sábados, domingos y festivos):
+ * tras Contacto 1 -> +3 días hábiles (72 horas hábiles)
+ * tras Contacto 2 (Recordatorio) -> null (cierre de seguimiento automático)
  */
-function getDefaultFollowUpDays(followUpCount) {
+function getDefaultFollowUpBusinessDays(followUpCount) {
   const count = Number(followUpCount) || 0;
-  if (count <= 1) return 3;
-  if (count === 2) return 4;
-  if (count === 3) return 8;
+  if (count <= 1) return FOLLOWUP_BUSINESS_DAYS;
   return null;
 }
 
@@ -262,6 +262,7 @@ function upsertLead(leadData, options = {}) {
       lastContactedAt: existing.lastContactedAt || null,
       followUpCount: typeof existing.followUpCount === 'number' ? existing.followUpCount : 0,
       nextFollowUpAt: existing.nextFollowUpAt !== undefined ? existing.nextFollowUpAt : null,
+      followUpRuleVersion: existing.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
       contactHistory: Array.isArray(existing.contactHistory) ? existing.contactHistory : [],
       customPitch: existing.customPitch,
       auditHistory,
@@ -284,6 +285,7 @@ function upsertLead(leadData, options = {}) {
       lastContactedAt: null,
       followUpCount: 0,
       nextFollowUpAt: null,
+      followUpRuleVersion: FOLLOWUP_RULE_VERSION,
       contactHistory: [],
       auditHistory: [],
       lastAuditChange: null,
@@ -313,7 +315,12 @@ function updateLeadCrm(id, updates) {
   if (updates.firstContactedAt !== undefined) allowed.firstContactedAt = updates.firstContactedAt;
   if (updates.lastContactedAt !== undefined) allowed.lastContactedAt = updates.lastContactedAt;
   if (typeof updates.followUpCount === 'number') allowed.followUpCount = updates.followUpCount;
-  if (updates.nextFollowUpAt !== undefined) allowed.nextFollowUpAt = updates.nextFollowUpAt;
+  if (updates.nextFollowUpAt !== undefined) {
+    allowed.nextFollowUpAt = updates.nextFollowUpAt
+      ? nextBusinessDay(updates.nextFollowUpAt, true)
+      : null;
+    allowed.followUpRuleVersion = FOLLOWUP_RULE_VERSION;
+  }
   if (Array.isArray(updates.contactHistory)) allowed.contactHistory = updates.contactHistory;
   if (typeof updates.customPitch === 'string') allowed.customPitch = updates.customPitch;
   if (typeof updates.hasUnreadAuditChange === 'boolean') {
@@ -335,7 +342,7 @@ function updateLeadCrm(id, updates) {
   if (updates.recordContact && typeof updates.recordContact === 'object') {
     const rc = updates.recordContact;
     const prevCount = typeof existing.followUpCount === 'number' ? existing.followUpCount : 0;
-    const stageNum = Number(rc.stage) || prevCount + 1;
+    const stageNum = Number(rc.stage) || Math.min(MAX_AUTO_FOLLOWUP_TOUCHES, prevCount + 1);
     const newCount = Math.max(prevCount + 1, stageNum);
     const history = Array.isArray(existing.contactHistory) ? [...existing.contactHistory] : [];
 
@@ -349,6 +356,7 @@ function updateLeadCrm(id, updates) {
     allowed.firstContactedAt = existing.firstContactedAt || existing.lastContactedAt || nowIso;
     allowed.lastContactedAt = nowIso;
     allowed.followUpCount = newCount;
+    allowed.followUpRuleVersion = FOLLOWUP_RULE_VERSION;
     allowed.contactHistory = history.slice(-20);
 
     const currentStatus = allowed.crmStatus || existing.crmStatus || 'nuevo';
@@ -357,20 +365,21 @@ function updateLeadCrm(id, updates) {
     }
 
     if (rc.nextFollowUpAt !== undefined) {
-      allowed.nextFollowUpAt = rc.nextFollowUpAt || null;
+      allowed.nextFollowUpAt = rc.nextFollowUpAt ? nextBusinessDay(rc.nextFollowUpAt, true) : null;
     } else if (typeof rc.nextFollowUpDays === 'number' && rc.nextFollowUpDays > 0) {
-      allowed.nextFollowUpAt = toLocalDateString(new Date(), rc.nextFollowUpDays);
+      allowed.nextFollowUpAt = addBusinessDays(new Date(), rc.nextFollowUpDays);
     } else if (updates.nextFollowUpAt === undefined) {
-      const autoDays = getDefaultFollowUpDays(newCount);
-      allowed.nextFollowUpAt = autoDays ? toLocalDateString(new Date(), autoDays) : null;
+      const autoBizDays = getDefaultFollowUpBusinessDays(newCount);
+      allowed.nextFollowUpAt = autoBizDays ? addBusinessDays(new Date(), autoBizDays) : null;
     }
   } else if (typeof updates.crmStatus === 'string') {
     if (updates.crmStatus === 'contactado' && !existing.lastContactedAt) {
       allowed.firstContactedAt = existing.firstContactedAt || nowIso;
       allowed.lastContactedAt = nowIso;
       allowed.followUpCount = Math.max(1, existing.followUpCount || 0);
+      allowed.followUpRuleVersion = FOLLOWUP_RULE_VERSION;
       if (updates.nextFollowUpAt === undefined && !existing.nextFollowUpAt) {
-        allowed.nextFollowUpAt = toLocalDateString(new Date(), 3);
+        allowed.nextFollowUpAt = addBusinessDays(new Date(), FOLLOWUP_BUSINESS_DAYS);
       }
     } else if (
       (updates.crmStatus === 'cliente' || updates.crmStatus === 'descartado') &&
@@ -422,6 +431,7 @@ function updateLeadCrm(id, updates) {
       lastContactedAt: updatedLead.lastContactedAt || null,
       followUpCount: typeof updatedLead.followUpCount === 'number' ? updatedLead.followUpCount : 0,
       nextFollowUpAt: updatedLead.nextFollowUpAt !== undefined ? updatedLead.nextFollowUpAt : null,
+      followUpRuleVersion: updatedLead.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
       contactHistory: Array.isArray(updatedLead.contactHistory) ? updatedLead.contactHistory : [],
       customPitch: updatedLead.customPitch,
       auditHistory: Array.isArray(existing.auditHistory) ? existing.auditHistory : [],
@@ -463,6 +473,7 @@ function updateLeadFull(id, freshLeadData, options = {}) {
     lastContactedAt: existing.lastContactedAt || null,
     followUpCount: typeof existing.followUpCount === 'number' ? existing.followUpCount : 0,
     nextFollowUpAt: existing.nextFollowUpAt !== undefined ? existing.nextFollowUpAt : null,
+    followUpRuleVersion: existing.followUpRuleVersion || FOLLOWUP_RULE_VERSION,
     contactHistory: Array.isArray(existing.contactHistory) ? existing.contactHistory : [],
     customPitch: existing.customPitch,
     auditHistory,
@@ -527,6 +538,7 @@ function rescoreAndMigrateLeads(options = {}) {
       (l) =>
         !l.cleanName ||
         typeof l.followUpCount !== 'number' ||
+        l.followUpRuleVersion !== FOLLOWUP_RULE_VERSION ||
         !l.pitches?.cadence ||
         !l.pitches?.replies
     );
@@ -571,12 +583,26 @@ function rescoreAndMigrateLeads(options = {}) {
     }
 
     let nextFollowUpAt = lead.nextFollowUpAt;
-    if (nextFollowUpAt === undefined) {
-      if (['contactado', 'interesado', 'propuesta'].includes(status) && refTimestamp) {
-        nextFollowUpAt = toLocalDateString(new Date(refTimestamp), 3);
+    if (lead.followUpRuleVersion !== FOLLOWUP_RULE_VERSION) {
+      if (['contactado', 'interesado', 'propuesta'].includes(status)) {
+        if (followUpCount <= 1 && refTimestamp) {
+          nextFollowUpAt = addBusinessDays(refTimestamp, FOLLOWUP_BUSINESS_DAYS);
+        } else if (followUpCount >= 2) {
+          nextFollowUpAt = null;
+        } else {
+          nextFollowUpAt = nextFollowUpAt ? nextBusinessDay(nextFollowUpAt, true) : null;
+        }
       } else {
         nextFollowUpAt = null;
       }
+    } else if (nextFollowUpAt === undefined) {
+      if (['contactado', 'interesado', 'propuesta'].includes(status) && followUpCount <= 1 && refTimestamp) {
+        nextFollowUpAt = addBusinessDays(refTimestamp, FOLLOWUP_BUSINESS_DAYS);
+      } else {
+        nextFollowUpAt = null;
+      }
+    } else if (nextFollowUpAt) {
+      nextFollowUpAt = nextBusinessDay(nextFollowUpAt, true);
     }
 
     return {
@@ -589,6 +615,7 @@ function rescoreAndMigrateLeads(options = {}) {
       lastContactedAt: lead.lastContactedAt || (isContacted ? refTimestamp : null),
       followUpCount,
       nextFollowUpAt,
+      followUpRuleVersion: FOLLOWUP_RULE_VERSION,
       contactHistory,
       auditHistory: Array.isArray(lead.auditHistory) ? lead.auditHistory : [],
       lastAuditChange: lead.lastAuditChange || null,
@@ -650,7 +677,13 @@ module.exports = {
   logMessage,
   normalizeColombianPhone,
   toLocalDateString,
-  getDefaultFollowUpDays,
+  FOLLOWUP_BUSINESS_DAYS,
+  MAX_AUTO_FOLLOWUP_TOUCHES,
+  FOLLOWUP_RULE_VERSION,
+  getDefaultFollowUpBusinessDays,
+  getDefaultFollowUpDays: getDefaultFollowUpBusinessDays,
+  addBusinessDays,
+  nextBusinessDay,
   loadLeads,
   saveLeads,
   computeAuditChange,

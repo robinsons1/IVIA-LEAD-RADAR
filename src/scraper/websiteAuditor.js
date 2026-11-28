@@ -353,20 +353,25 @@ async function checkMxRecords(domain) {
 
 async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
   const startTime = Date.now();
-  const headers = {
+  const browserHeaders = {
     'User-Agent':
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8'
   };
+  const directClientHeaders = {
+    'User-Agent': 'IVIALeadAuditor/1.0',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8'
+  };
 
-  async function attemptFetch(url, ms) {
+  async function attemptFetch(url, ms, reqHeaders = browserHeaders) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     try {
       const res = await fetch(url, {
         method: 'GET',
-        headers,
+        headers: reqHeaders,
         redirect: 'follow',
         signal: controller.signal
       });
@@ -382,44 +387,83 @@ async function fetchHtmlWithFallback(targetUrl, timeoutMs = 9500) {
     }
   }
 
+  function shouldRetryWithDirectClient(attempt) {
+    if (!attempt) return false;
+    if (attempt.error) {
+      const code = attempt.error?.cause?.code || attempt.error?.code || '';
+      const msg = String(attempt.error?.cause?.message || attempt.error?.message || '').toLowerCase();
+      if (
+        ['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE', 'ERR_SOCKET_CLOSED'].includes(code) ||
+        msg.includes('other side closed') ||
+        msg.includes('socket hang up')
+      ) {
+        return true;
+      }
+    }
+    if (typeof attempt.status === 'number') {
+      return [403, 406, 429, 503].includes(attempt.status);
+    }
+    return false;
+  }
+
+  async function fetchWithHeaderFallback(url, ms) {
+    let firstAttempt;
+    try {
+      firstAttempt = await attemptFetch(url, ms, browserHeaders);
+    } catch (err) {
+      firstAttempt = { error: err };
+    }
+
+    if (typeof firstAttempt.status === 'number' && firstAttempt.status < 400) {
+      return firstAttempt;
+    }
+
+    if (shouldRetryWithDirectClient(firstAttempt)) {
+      try {
+        const retryAttempt = await attemptFetch(url, Math.min(ms, 7500), directClientHeaders);
+        if (retryAttempt.status < 400) {
+          return retryAttempt;
+        }
+        if (typeof firstAttempt.status !== 'number' && typeof retryAttempt.status === 'number') {
+          return retryAttempt;
+        }
+      } catch (_) {}
+    }
+
+    return firstAttempt;
+  }
+
   const primaryHttpsUrl = targetUrl.replace(/^http:\/\//i, 'https://');
   const httpFallbackUrl = targetUrl.replace(/^https:\/\//i, 'http://');
-  let httpsAttempt = null;
 
-  try {
-    httpsAttempt = await attemptFetch(primaryHttpsUrl, timeoutMs);
+  const httpsAttempt = await fetchWithHeaderFallback(primaryHttpsUrl, timeoutMs);
+  if (httpsAttempt && typeof httpsAttempt.status === 'number' && httpsAttempt.status < 400) {
     const hasValidSsl = httpsAttempt.finalUrl.toLowerCase().startsWith('https://');
-    if (httpsAttempt.status < 400) {
-      return {
-        reachable: true,
-        statusCode: httpsAttempt.status,
-        loadTimeMs: httpsAttempt.loadTimeMs,
-        finalUrl: httpsAttempt.finalUrl,
-        hasValidSsl,
-        html: httpsAttempt.html,
-        error: hasValidSsl ? null : 'Sin certificado SSL válido (Redirige a HTTP)'
-      };
-    }
-  } catch (err) {
-    httpsAttempt = { error: err };
+    return {
+      reachable: true,
+      statusCode: httpsAttempt.status,
+      loadTimeMs: httpsAttempt.loadTimeMs,
+      finalUrl: httpsAttempt.finalUrl,
+      hasValidSsl,
+      html: httpsAttempt.html,
+      error: hasValidSsl ? null : 'Sin certificado SSL válido (Redirige a HTTP)'
+    };
   }
 
   // Si HTTPS falló (error de certificado/puerto 443) o devolvió >= 400, probamos con HTTP
-  try {
-    const httpRes = await attemptFetch(httpFallbackUrl, 7000);
+  const httpRes = await fetchWithHeaderFallback(httpFallbackUrl, 7000);
+  if (httpRes && typeof httpRes.status === 'number' && httpRes.status < 400) {
     const redirectedToHttps = httpRes.finalUrl.toLowerCase().startsWith('https://');
-    if (httpRes.status < 400) {
-      return {
-        reachable: true,
-        statusCode: httpRes.status,
-        loadTimeMs: Date.now() - startTime,
-        finalUrl: httpRes.finalUrl,
-        hasValidSsl: redirectedToHttps,
-        html: httpRes.html,
-        error: redirectedToHttps ? null : 'Sin certificado SSL válido (Solo HTTP)'
-      };
-    }
-  } catch (_) {}
+    return {
+      reachable: true,
+      statusCode: httpRes.status,
+      loadTimeMs: Date.now() - startTime,
+      finalUrl: httpRes.finalUrl,
+      hasValidSsl: redirectedToHttps,
+      html: httpRes.html,
+      error: redirectedToHttps ? null : 'Sin certificado SSL válido (Solo HTTP)'
+    };
+  }
 
   if (httpsAttempt && typeof httpsAttempt.status === 'number') {
     return {

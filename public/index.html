@@ -148,7 +148,7 @@
           <span class="kpi-badge slate" id="badge-due-followup">Al día</span>
         </div>
         <div class="kpi-value" id="stat-due-followup">0</div>
-        <div class="kpi-sub">Vencidos o programados para hoy</div>
+        <div class="kpi-sub" id="sub-due-followup">72h hábiles (L-V sin festivos CO)</div>
       </button>
 
       <button type="button" class="kpi-card" data-filter="NO_WEBSITE">
@@ -345,21 +345,15 @@
         <div class="modal-pain-tags" id="modal-pain-tags"></div>
         <div class="audit-history-box hidden" id="modal-audit-history"></div>
 
-        <!-- Sección de Pitch, Cadencia y Seguimiento -->
+        <!-- Sección de Pitch y Recordatorio (2 contactos) -->
         <div class="modal-pitch-section" id="modal-pitch-section">
-          <!-- Selector de Cadencia de Seguimiento (0 - 3 - 7 - 15) -->
+          <!-- Selector de Flujo (2 contactos: Inicial + Recordatorio 72h hábiles) -->
           <div class="pitch-tabs">
             <button type="button" class="pitch-tab active" data-stage="1">
-              1️⃣ Toque 1 (Frío)
+              1️⃣ Contacto 1 (Inicial)
             </button>
             <button type="button" class="pitch-tab" data-stage="2">
-              2️⃣ Seguim. (+3d)
-            </button>
-            <button type="button" class="pitch-tab" data-stage="3">
-              3️⃣ Valor (+7d)
-            </button>
-            <button type="button" class="pitch-tab" data-stage="4">
-              4️⃣ Cierre (+15d)
+              2️⃣ Recordatorio (72h hábiles)
             </button>
           </div>
 
@@ -380,19 +374,20 @@
 
           <div class="followup-scheduler">
             <div class="followup-scheduler-top">
-              <label for="modal-followup-date">⏰ Próximo seguimiento:</label>
+              <label for="modal-followup-date">⏰ Recordatorio (día hábil):</label>
               <input type="date" id="modal-followup-date" />
               <div class="followup-quick-btns">
-                <button type="button" class="chip-btn" data-days="3">+3d</button>
-                <button type="button" class="chip-btn" data-days="5">+5d</button>
-                <button type="button" class="chip-btn" data-days="7">+7d</button>
-                <button type="button" class="chip-btn" data-days="15">+15d</button>
-                <button type="button" class="chip-btn chip-clear" data-days="0">Quitar</button>
+                <button type="button" class="chip-btn chip-primary" data-biz-days="3">+72h hábiles</button>
+                <button type="button" class="chip-btn" data-biz-days="1">+1d hábil</button>
+                <button type="button" class="chip-btn" data-biz-days="2">+2d hábiles</button>
+                <button type="button" class="chip-btn" data-biz-days="5">+5d hábiles</button>
+                <button type="button" class="chip-btn chip-clear" data-biz-days="0">Quitar</button>
               </div>
               <a href="#" target="_blank" class="btn btn-outline btn-sm" id="btn-gcal-reminder" title="Crear recordatorio en Google Calendar para tu celular">
                 📅 Google Calendar
               </a>
             </div>
+            <div class="followup-calendar-hint" id="modal-followup-hint"></div>
             <div class="contact-history-line" id="modal-contact-history"></div>
           </div>
 
@@ -427,7 +422,7 @@
           💾 Guardar
         </button>
         <a href="#" target="_blank" class="btn btn-whatsapp" id="btn-send-whatsapp-modal">
-          <span>Enviar por WhatsApp (Toque 1) →</span>
+          <span>Enviar por WhatsApp (Contacto 1) →</span>
         </a>
       </div>
     </div>
@@ -473,6 +468,7 @@
 
   <div class="toast-stack" id="toast-stack"></div>
 
+  <script src="/js/colombiaCalendar.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

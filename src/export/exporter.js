@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const ExcelJS = require('exceljs');
 const { OUTPUT_DIR, ensureDirs } = require('../storage/db');
+const { getColombiaTodayStr } = require('../../public/js/colombiaCalendar');
 
 function escapeCsvField(val) {
   if (val === null || val === undefined) return '';
@@ -19,7 +20,7 @@ function exportLeadsToCsv(leads, customFilename = null) {
   ensureDirs();
   const filename =
     customFilename ||
-    `prospectos_ivia_${new Date().toISOString().slice(0, 10)}.csv`;
+    `prospectos_ivia_${getColombiaTodayStr()}.csv`;
   const filePath = path.join(OUTPUT_DIR, filename);
 
   const headers = [
@@ -95,7 +96,7 @@ async function exportLeadsToExcel(leads, customFilename = null) {
   ensureDirs();
   const filename =
     customFilename ||
-    `prospectos_ivia_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    `prospectos_ivia_${getColombiaTodayStr()}.xlsx`;
   const filePath = path.join(OUTPUT_DIR, filename);
 
   const workbook = new ExcelJS.Workbook();

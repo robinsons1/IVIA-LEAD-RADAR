@@ -13,6 +13,14 @@ const {
   toLocalDateString
 } = require('./storage/db');
 const {
+  getColombiaTodayStr,
+  nextBusinessDay,
+  isBusinessDay,
+  getNonBusinessReason,
+  getColombianHolidaysList,
+  getNextColombianHoliday
+} = require('../public/js/colombiaCalendar');
+const {
   runLeadPipeline,
   getJobStatus,
   requestStopJob
@@ -43,14 +51,14 @@ function broadcastEvent(payload) {
 }
 
 function computeStats(leads) {
-  const today = toLocalDateString(new Date());
+  const today = getColombiaTodayStr();
   return {
     total: leads.length,
     highPriority: leads.filter((l) => l.priority === 'ALTA').length,
     dueFollowUp: leads.filter(
       (l) =>
         l.nextFollowUpAt &&
-        l.nextFollowUpAt <= today &&
+        nextBusinessDay(l.nextFollowUpAt, true) <= today &&
         ['contactado', 'interesado', 'propuesta'].includes(l.crmStatus)
     ).length,
     noWebsite: leads.filter((l) => l.primaryOpportunity === 'NO_WEBSITE').length,
@@ -105,6 +113,27 @@ app.get('/api/leads', (req, res) => {
     stats: computeStats(leads),
     job: getJobStatus(),
     progress: loadProgress()
+  });
+});
+
+// Calendario oficial de festivos de Colombia y días hábiles
+app.get('/api/holidays', (req, res) => {
+  const today = getColombiaTodayStr();
+  const defaultYear = Number(today.slice(0, 4));
+  const parsedYear = Number(req.query.year);
+  const year =
+    Number.isInteger(parsedYear) && parsedYear >= 1900 && parsedYear <= 2200
+      ? parsedYear
+      : defaultYear;
+
+  res.json({
+    year,
+    today,
+    isTodayBusinessDay: isBusinessDay(today),
+    todayNonBusinessReason: getNonBusinessReason(today),
+    nextBusinessDay: nextBusinessDay(today, true),
+    nextHoliday: getNextColombianHoliday(today),
+    holidays: getColombianHolidaysList(year)
   });
 });
 

@@ -1391,6 +1391,13 @@ code {
   color: var(--slate-600);
 }
 
+.last-contact-meta {
+  margin-top: 0.22rem;
+  font-size: 0.67rem;
+  color: var(--slate-500);
+  font-weight: 500;
+}
+
 .btn-followup {
   background: #d97706;
   color: white;

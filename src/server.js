@@ -52,15 +52,22 @@ function broadcastEvent(payload) {
 
 function computeStats(leads) {
   const today = getColombiaTodayStr();
+  const todayIsBiz = isBusinessDay(today);
+  const nextBiz = nextBusinessDay(today, true);
+  const activeFollowUpLeads = leads.filter(
+    (l) =>
+      l.nextFollowUpAt &&
+      ['contactado', 'interesado', 'propuesta'].includes(l.crmStatus)
+  );
   return {
     total: leads.length,
     highPriority: leads.filter((l) => l.priority === 'ALTA').length,
-    dueFollowUp: leads.filter(
-      (l) =>
-        l.nextFollowUpAt &&
-        nextBusinessDay(l.nextFollowUpAt, true) <= today &&
-        ['contactado', 'interesado', 'propuesta'].includes(l.crmStatus)
-    ).length,
+    dueFollowUp: todayIsBiz
+      ? activeFollowUpLeads.filter((l) => nextBusinessDay(l.nextFollowUpAt, true) <= today).length
+      : 0,
+    nextBusinessDayFollowUp: !todayIsBiz
+      ? activeFollowUpLeads.filter((l) => nextBusinessDay(l.nextFollowUpAt, true) <= nextBiz).length
+      : 0,
     noWebsite: leads.filter((l) => l.primaryOpportunity === 'NO_WEBSITE').length,
     socialOnly: leads.filter((l) => l.primaryOpportunity === 'SOCIAL_ONLY').length,
     brokenOrInsecure: leads.filter(

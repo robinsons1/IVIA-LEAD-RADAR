@@ -148,9 +148,20 @@ function adaptGreeting(text) {
 }
 
 function isLeadDueFollowUp(lead, todayStr = getColombiaTodayStr()) {
+  if (!isBusinessDay(todayStr)) return false;
   return Boolean(
     lead.nextFollowUpAt &&
       nextBusinessDay(lead.nextFollowUpAt, true) <= todayStr &&
+      ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus)
+  );
+}
+
+function isLeadPendingNextBusinessDay(lead, todayStr = getColombiaTodayStr()) {
+  if (isBusinessDay(todayStr)) return false;
+  const nextBiz = nextBusinessDay(todayStr, true);
+  return Boolean(
+    lead.nextFollowUpAt &&
+      nextBusinessDay(lead.nextFollowUpAt, true) <= nextBiz &&
       ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus)
   );
 }
@@ -238,12 +249,17 @@ function updateJobStatusUI(job) {
 
 function renderStats() {
   const today = getColombiaTodayStr();
+  const todayIsBiz = isBusinessDay(today);
   const dueCount = allLeads.filter((l) => isLeadDueFollowUp(l, today)).length;
 
   els.statTotal.textContent = allLeads.length;
   els.statDueFollowUp.textContent = dueCount;
 
-  if (dueCount > 0) {
+  if (!todayIsBiz) {
+    els.kpiCardDue.classList.remove('has-due');
+    els.badgeDueFollowUp.className = 'kpi-badge slate';
+    els.badgeDueFollowUp.textContent = 'Día no hábil';
+  } else if (dueCount > 0) {
     els.kpiCardDue.classList.add('has-due');
     els.badgeDueFollowUp.className = 'kpi-badge amber';
     els.badgeDueFollowUp.textContent = 'Urgente';
@@ -254,13 +270,17 @@ function renderStats() {
   }
 
   if (els.subDueFollowUp) {
-    if (!isBusinessDay(today)) {
+    if (!todayIsBiz) {
       const rawReason = getNonBusinessReason(today) || 'Día no hábil';
       const formattedReason = rawReason.startsWith('Festivo')
         ? `f${rawReason.slice(1)}`
         : rawReason.toLowerCase();
       const nextBiz = nextBusinessDay(today, true);
-      els.subDueFollowUp.textContent = `Hoy es ${formattedReason} · Próx. hábil: ${formatShortDateCO(nextBiz)}`;
+      const pendingNextBiz = allLeads.filter((l) => isLeadPendingNextBusinessDay(l, today)).length;
+      els.subDueFollowUp.textContent =
+        pendingNextBiz > 0
+          ? `Hoy es ${formattedReason} · ${pendingNextBiz} ${pendingNextBiz === 1 ? 'pasa' : 'pasan'} al ${formatShortDateCO(nextBiz)}`
+          : `Hoy es ${formattedReason} · Próx. hábil: ${formatShortDateCO(nextBiz)}`;
     } else {
       const nextHoliday = getNextColombianHoliday(today);
       els.subDueFollowUp.textContent = nextHoliday
@@ -337,6 +357,19 @@ function getFilteredLeads() {
   });
 
   filtered.sort((a, b) => {
+    if (sortBy === 'last_contact_asc' || sortBy === 'last_contact_desc') {
+      const aHas = Boolean(a.lastContactedAt);
+      const bHas = Boolean(b.lastContactedAt);
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (aHas && bHas) {
+        const diff =
+          sortBy === 'last_contact_asc'
+            ? new Date(a.lastContactedAt).getTime() - new Date(b.lastContactedAt).getTime()
+            : new Date(b.lastContactedAt).getTime() - new Date(a.lastContactedAt).getTime();
+        if (diff !== 0) return diff;
+      }
+      return (b.score || 0) - (a.score || 0);
+    }
     if (sortBy === 'audit_change') {
       const aHas = a.lastAuditChange ? 1 : 0;
       const bHas = b.lastAuditChange ? 1 : 0;
@@ -371,48 +404,58 @@ function getFilteredLeads() {
 function buildFollowUpBadgeHtml(lead) {
   const count = lead.followUpCount || 0;
   const today = getColombiaTodayStr();
+  const lastContactHtml = lead.lastContactedAt
+    ? `<div class="last-contact-meta">Últ. contacto: ${escapeHtml(
+        formatShortDateCO(lead.lastContactedAt)
+      )}</div>`
+    : '';
 
   if (
     lead.nextFollowUpAt &&
     ['contactado', 'interesado', 'propuesta'].includes(lead.crmStatus)
   ) {
     const dueDate = nextBusinessDay(lead.nextFollowUpAt, true);
-    if (!dueDate) return '';
-
-    if (dueDate < today) {
-      const bizOverdue = Math.abs(countBusinessDaysBetween(today, dueDate) || 0);
-      if (bizOverdue === 0) {
-        return `<div class="followup-pill overdue">⚠️ Pendiente (${escapeHtml(formatShortDateCO(dueDate))}) · Recordatorio 72h</div>`;
-      }
-      return `<div class="followup-pill overdue">⚠️ Vencido ${bizOverdue}d ${bizOverdue === 1 ? 'hábil' : 'hábiles'} · Recordatorio 72h</div>`;
-    }
-
-    if (dueDate === today) {
-      return `<div class="followup-pill due-today">⏰ Hoy toca Recordatorio (72h hábiles)</div>`;
-    }
+    if (!dueDate) return lastContactHtml;
 
     if (!isBusinessDay(today)) {
       const nextBiz = nextBusinessDay(today, true);
-      if (dueDate === nextBiz) {
-        return `<div class="followup-pill upcoming">Recordatorio · próx. hábil (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
+      if (dueDate <= nextBiz) {
+        return `<div class="followup-pill upcoming">Recordatorio · pasa al ${escapeHtml(
+          formatShortDateCO(nextBiz)
+        )}</div>${lastContactHtml}`;
       }
       const bizLeft = (countBusinessDaysBetween(nextBiz, dueDate) || 0) + 1;
-      return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${bizLeft === 1 ? 'hábil' : 'hábiles'} (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
+      return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${
+        bizLeft === 1 ? 'hábil' : 'hábiles'
+      } (${escapeHtml(formatShortDateCO(dueDate))})</div>${lastContactHtml}`;
+    }
+
+    if (dueDate < today) {
+      const bizOverdue = Math.max(1, Math.abs(countBusinessDaysBetween(today, dueDate) || 0));
+      return `<div class="followup-pill overdue">⚠️ Vencido ${bizOverdue}d ${
+        bizOverdue === 1 ? 'hábil' : 'hábiles'
+      } · Recordatorio 72h</div>${lastContactHtml}`;
+    }
+
+    if (dueDate === today) {
+      return `<div class="followup-pill due-today">⏰ Hoy toca Recordatorio (72h hábiles)</div>${lastContactHtml}`;
     }
 
     const bizLeft = countBusinessDaysBetween(today, dueDate) || 0;
-    return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${bizLeft === 1 ? 'hábil' : 'hábiles'} (${escapeHtml(formatShortDateCO(dueDate))})</div>`;
+    return `<div class="followup-pill upcoming">Recordatorio · en ${bizLeft}d ${
+      bizLeft === 1 ? 'hábil' : 'hábiles'
+    } (${escapeHtml(formatShortDateCO(dueDate))})</div>${lastContactHtml}`;
   }
 
   if (count >= 2 && lead.crmStatus === 'contactado') {
-    return `<div class="followup-pill done">✓ Ciclo completo (2/2)</div>`;
+    return `<div class="followup-pill done">✓ Ciclo completo (2/2)</div>${lastContactHtml}`;
   }
 
   if (count === 1 && lead.crmStatus === 'contactado') {
-    return `<div class="followup-pill done">✓ Contacto 1 · sin alerta</div>`;
+    return `<div class="followup-pill done">✓ Contacto 1 · sin alerta</div>${lastContactHtml}`;
   }
 
-  return '';
+  return lastContactHtml;
 }
 
 function renderTable() {
@@ -422,10 +465,26 @@ function renderTable() {
   els.resultsCounter.textContent = `Mostrando ${list.length} de ${allLeads.length} prospectos`;
 
   if (list.length === 0) {
+    let emptyMsg = 'No hay prospectos que coincidan con este filtro.';
+    if (activeFilter === 'DUE_FOLLOWUP' && !isBusinessDay(today)) {
+      const rawReason = getNonBusinessReason(today) || 'día no hábil';
+      const formattedReason = rawReason.startsWith('Festivo')
+        ? `f${rawReason.slice(1)}`
+        : rawReason.toLowerCase();
+      const nextBiz = nextBusinessDay(today, true);
+      const pendingNextBiz = allLeads.filter((l) => isLeadPendingNextBusinessDay(l, today)).length;
+      emptyMsg = `Hoy es ${formattedReason} en Colombia: no hay alertas activas hoy.${
+        pendingNextBiz > 0
+          ? ` ${pendingNextBiz} ${
+              pendingNextBiz === 1 ? 'seguimiento pasa' : 'seguimientos pasan'
+            } automáticamente al próximo día hábil (${escapeHtml(formatShortDateCO(nextBiz))}).`
+          : ''
+      }`;
+    }
     els.leadsTbody.innerHTML = `
       <tr>
         <td colspan="6" class="empty-state">
-          No hay prospectos que coincidan con este filtro.
+          ${emptyMsg}
         </td>
       </tr>
     `;

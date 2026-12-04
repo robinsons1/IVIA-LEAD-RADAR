@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=4" />
+  <link rel="stylesheet" href="/css/style.css?v=5" />
 </head>
 <body>
   <!-- ══ PANTALLA DE ACCESO (LOGIN PROPIO) ══ -->
@@ -193,7 +193,45 @@
             </button>
           </div>
 
+          <!-- FRANJA INTELIGENTE DE INICIO -->
+          <div class="smart-focus-banner hidden" id="smart-focus-banner">
+            <div class="smart-focus-text" id="smart-focus-text"></div>
+            <div class="smart-focus-actions">
+              <button type="button" class="btn btn-light-outline btn-sm" id="btn-focus-due">⏰ Seguimientos hoy</button>
+              <button type="button" class="btn btn-light-outline btn-sm" id="btn-focus-new">🆕 Nuevos sin contactar</button>
+              <button type="button" class="btn btn-light-outline btn-sm" id="btn-focus-all">Ver todos</button>
+            </div>
+          </div>
+
           <section class="leads-section card">
+            <!-- EMBUDO COMERCIAL CLICKEABLE -->
+            <div class="pipeline-bar" aria-label="Embudo comercial CRM">
+              <button type="button" class="pipeline-step" data-crm="ALL">
+                <span class="pipe-label">Todos</span>
+                <span class="pipe-count" id="pipe-all">0</span>
+              </button>
+              <button type="button" class="pipeline-step" data-crm="nuevo">
+                <span class="pipe-label">🆕 Nuevos</span>
+                <span class="pipe-count" id="pipe-nuevo">0</span>
+              </button>
+              <button type="button" class="pipeline-step" data-crm="contactado">
+                <span class="pipe-label">📤 Contactados</span>
+                <span class="pipe-count" id="pipe-contactado">0</span>
+              </button>
+              <button type="button" class="pipeline-step" data-crm="interesado">
+                <span class="pipe-label">🔥 Interesados</span>
+                <span class="pipe-count" id="pipe-interesado">0</span>
+              </button>
+              <button type="button" class="pipeline-step" data-crm="propuesta">
+                <span class="pipe-label">📋 Propuesta</span>
+                <span class="pipe-count" id="pipe-propuesta">0</span>
+              </button>
+              <button type="button" class="pipeline-step" data-crm="cliente">
+                <span class="pipe-label">✅ Clientes</span>
+                <span class="pipe-count" id="pipe-cliente">0</span>
+              </button>
+            </div>
+
             <div class="leads-toolbar">
               <div class="toolbar-left">
                 <div class="search-box">
@@ -220,10 +258,17 @@
                   <option value="reviews_desc">Orden: Más reseñas</option>
                   <option value="recent">Orden: Agregados recientemente</option>
                 </select>
+
+                <button type="button" class="btn btn-light-outline btn-sm" id="btn-filter-mine" title="Ver únicamente los prospectos que tú has gestionado">
+                  👤 Solo mis gestionados
+                </button>
               </div>
 
               <div class="toolbar-right">
                 <span class="results-counter" id="results-counter">Mostrando 0 prospectos</span>
+                <button type="button" class="btn btn-light-outline btn-sm hidden" id="btn-reset-filters" title="Mostrar todos los prospectos">
+                  ↺ Ver todos
+                </button>
                 <button type="button" class="btn btn-ghost-danger btn-sm hidden" id="btn-clear-all" title="Vaciar base de datos">
                   Vaciar base
                 </button>
@@ -728,35 +773,60 @@
             </section>
 
             <section class="card help-workflow-card">
-              <h2>¿Cómo usar este CRM en 4 pasos?</h2>
+              <h2>Manual rápido de uso diario (para el equipo)</h2>
+              <p class="tpl-form-desc">Sigue esta rutina cada día para vender más rápido y no duplicar contactos entre compañeros.</p>
+
               <div class="crm-steps-grid">
                 <div class="crm-step-box">
                   <span class="crm-step-num">1</span>
                   <div>
-                    <strong>Filtra lo que más se vende</strong>
-                    <p>En <em>Prospectos</em> prioriza <strong>🔴 Sin web</strong> y <strong>🟡 Sin correo corp.</strong>; los de mayor puntaje aparecen primero.</p>
+                    <strong>Al abrir el CRM: atiende lo prioritario</strong>
+                    <p>El sistema abre automáticamente en <strong>⏰ Seguimientos hoy</strong> (si tienes recordatorios del día) o en <strong>🆕 Nuevos sin contactar</strong>. Atiende primero los recordatorios antes de escribirle a negocios nuevos.</p>
                   </div>
                 </div>
+
                 <div class="crm-step-box">
                   <span class="crm-step-num">2</span>
                   <div>
-                    <strong>Elige o personaliza el mensaje</strong>
-                    <p>Pulsa <em>💬 Pitch / WA</em>. Puedes usar el guion automático o tus propios guiones en la pestaña <strong>⭐ Mis mensajes</strong>.</p>
+                    <strong>Cómo leer el Score (puntaje 0–99)</strong>
+                    <p><strong style="display:inline;color:#dc2626;">ALTA (70–99):</strong> negocios sin página web, web caída, solo redes o sin correo corporativo (lo que más vendemos).<br/><strong style="display:inline;color:#d97706;">MEDIA (45–69):</strong> webs sin SSL o sin adaptación móvil.<br/><strong style="display:inline;color:#475569;">BAJA (&lt;45):</strong> ya tienen web segura y correo corporativo.</p>
                   </div>
                 </div>
+
                 <div class="crm-step-box">
                   <span class="crm-step-num">3</span>
                   <div>
-                    <strong>Envía por WhatsApp y guarda nota</strong>
-                    <p>Al enviar, el CRM marca automáticamente el estado en <em>Contactado</em> y agenda el recordatorio a 72h hábiles en Colombia.</p>
+                    <strong>Envía el mensaje en 1 clic (y deja nota)</strong>
+                    <p>Pulsa <em>💬 Pitch / WA</em>. El CRM te sugiere el mensaje exacto para el problema del negocio, o puedes elegir la pestaña <strong>⭐ Mis mensajes</strong>. Al abrir WhatsApp desde ese botón, queda registrado tu nombre, pasa a <em>Contactado</em> y agenda el recordatorio a <strong>72 horas hábiles</strong> (L–V sin festivos de Colombia).</p>
                   </div>
                 </div>
+
                 <div class="crm-step-box">
                   <span class="crm-step-num">4</span>
                   <div>
-                    <strong>Busca nuevos clientes cuando falten</strong>
-                    <p>En <em>Buscar clientes</em> elige un rubro y ciudad (máx. 20 por búsqueda para cuidar la velocidad del servidor).</p>
+                    <strong>Cómo buscar nuevos clientes</strong>
+                    <p>Ve a <em>🔎 Buscar clientes</em>, elige un rubro y ciudad (máx. 20 prospectos por búsqueda). Solo una persona puede buscar a la vez; si ves que un compañero está buscando, espera ~1 minuto a que termine. Si tienes un solo negocio puntual, usa <strong>Auditar 1 negocio</strong>.</p>
                   </div>
+                </div>
+
+                <div class="crm-step-box">
+                  <span class="crm-step-num">5</span>
+                  <div>
+                    <strong>Regla de oro del equipo (no pisarse clientes)</strong>
+                    <p>Revisa siempre la etiqueta <em>Últ. cambio: [Nombre]</em> antes de escribirle a un negocio ya contactado. Si hablaste con alguien, anota el nombre del contacto y qué acordaron en <em>Notas internas</em>; usa <strong>👤 Solo mis gestionados</strong> para ver tu propio avance.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="crm-states-legend">
+                <h3>¿Cuándo cambiar el estado CRM?</h3>
+                <div class="states-legend-grid">
+                  <div><span class="state-chip">🆕 Nuevo</span> Nadie le ha escrito todavía.</div>
+                  <div><span class="state-chip">📤 Contactado</span> Ya enviaste el primer WhatsApp o correo.</div>
+                  <div><span class="state-chip">🔥 Interesado</span> Respondió pidiendo info, reunión o borrador.</div>
+                  <div><span class="state-chip">📋 Propuesta</span> Ya le cotizaste un plan o enviaste link de prueba.</div>
+                  <div><span class="state-chip">✅ Cliente</span> Aprobó el proyecto y cerró venta.</div>
+                  <div><span class="state-chip">❌ Descartado</span> No aplica, cerró o pidió no contactarlo.</div>
                 </div>
               </div>
             </section>
@@ -996,7 +1066,7 @@
 
   <div class="toast-stack" id="toast-stack"></div>
 
-  <script src="/js/colombiaCalendar.js?v=4"></script>
-  <script src="/js/app.js?v=4"></script>
+  <script src="/js/colombiaCalendar.js?v=5"></script>
+  <script src="/js/app.js?v=5"></script>
 </body>
 </html>

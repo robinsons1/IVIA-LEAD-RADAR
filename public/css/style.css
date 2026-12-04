@@ -2922,3 +2922,122 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ══ FRANJA INTELIGENTE DE INICIO Y EMBUDO CRM ══ */
+.smart-focus-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  padding: 0.78rem 1.1rem;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.84rem;
+}
+
+.smart-focus-banner.due {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.smart-focus-text {
+  font-weight: 600;
+}
+
+.smart-focus-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.pipeline-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.1rem;
+  background: var(--slate-50);
+  border-bottom: 1px solid var(--slate-200);
+}
+
+.pipeline-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.78rem;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  color: var(--slate-700);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pipeline-step:hover {
+  border-color: var(--blue-600);
+  color: var(--slate-900);
+}
+
+.pipeline-step.active {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+  color: #ffffff;
+}
+
+.pipe-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--slate-100);
+  color: var(--slate-700);
+}
+
+.pipeline-step.active .pipe-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.btn-mine-active {
+  background: var(--blue-600) !important;
+  border-color: var(--blue-600) !important;
+  color: #ffffff !important;
+}
+
+.crm-states-legend {
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--slate-200);
+}
+
+.crm-states-legend h3 {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--slate-900);
+  margin-bottom: 0.6rem;
+}
+
+.states-legend-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  font-size: 0.78rem;
+  color: var(--slate-600);
+}
+
+.state-chip {
+  display: inline-block;
+  font-weight: 700;
+  color: var(--slate-800);
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  border-radius: 6px;
+  padding: 1px 7px;
+  margin-right: 0.35rem;
+}

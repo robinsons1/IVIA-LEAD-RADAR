@@ -22,6 +22,8 @@ let userLimits = null;
 let sseSource = null;
 let adminUsersCache = [];
 let myTemplates = [];
+let filterMineOnly = false;
+let initialSmartFilterApplied = false;
 
 const els = {
   // Login & Sesión
@@ -81,7 +83,20 @@ const els = {
   filterSearch: document.getElementById('filter-search'),
   filterCrm: document.getElementById('filter-crm'),
   filterSort: document.getElementById('filter-sort'),
+  btnFilterMine: document.getElementById('btn-filter-mine'),
+  btnResetFilters: document.getElementById('btn-reset-filters'),
   btnClearAll: document.getElementById('btn-clear-all'),
+  smartFocusBanner: document.getElementById('smart-focus-banner'),
+  smartFocusText: document.getElementById('smart-focus-text'),
+  btnFocusDue: document.getElementById('btn-focus-due'),
+  btnFocusNew: document.getElementById('btn-focus-new'),
+  btnFocusAll: document.getElementById('btn-focus-all'),
+  pipeAll: document.getElementById('pipe-all'),
+  pipeNuevo: document.getElementById('pipe-nuevo'),
+  pipeContactado: document.getElementById('pipe-contactado'),
+  pipeInteresado: document.getElementById('pipe-interesado'),
+  pipePropuesta: document.getElementById('pipe-propuesta'),
+  pipeCliente: document.getElementById('pipe-cliente'),
   // Stats & Filter Pills
   statTotal: document.getElementById('stat-total'),
   statDueFollowUp: document.getElementById('stat-due-followup'),
@@ -413,6 +428,37 @@ function renderStats() {
   if (els.pillCountGmail) els.pillCountGmail.textContent = gmailCount;
   if (els.pillCountWhatsapp) els.pillCountWhatsapp.textContent = whatsappCount;
   if (els.pillCountChanges) els.pillCountChanges.textContent = changedCount;
+
+  // Embudo CRM
+  const crmCounts = {
+    nuevo: 0,
+    contactado: 0,
+    interesado: 0,
+    propuesta: 0,
+    cliente: 0
+  };
+  for (const l of allLeads) {
+    const st = l.crmStatus || 'nuevo';
+    if (st in crmCounts) crmCounts[st] += 1;
+  }
+  if (els.pipeAll) els.pipeAll.textContent = allLeads.length;
+  if (els.pipeNuevo) els.pipeNuevo.textContent = crmCounts.nuevo;
+  if (els.pipeContactado) els.pipeContactado.textContent = crmCounts.contactado;
+  if (els.pipeInteresado) els.pipeInteresado.textContent = crmCounts.interesado;
+  if (els.pipePropuesta) els.pipePropuesta.textContent = crmCounts.propuesta;
+  if (els.pipeCliente) els.pipeCliente.textContent = crmCounts.cliente;
+
+  const currentCrmVal = els.filterCrm?.value || 'ALL';
+  document.querySelectorAll('.pipeline-step').forEach((step) => {
+    step.classList.toggle('active', step.dataset.crm === currentCrmVal);
+  });
+
+  const hasAnyFilter =
+    activeFilter !== 'ALL' ||
+    currentCrmVal !== 'ALL' ||
+    filterMineOnly ||
+    Boolean((els.filterSearch?.value || '').trim());
+  els.btnResetFilters?.classList.toggle('hidden', !hasAnyFilter);
 }
 
 function getFilteredLeads() {
@@ -431,6 +477,14 @@ function getFilteredLeads() {
     if (activeFilter === 'AUDIT_CHANGED' && !lead.lastAuditChange) return false;
 
     if (crmFilter !== 'ALL' && (lead.crmStatus || 'nuevo') !== crmFilter) return false;
+
+    if (filterMineOnly && currentUser?.id) {
+      const touchedByMe =
+        lead.updatedBy?.id === currentUser.id ||
+        (Array.isArray(lead.contactHistory) &&
+          lead.contactHistory.some((c) => c.userId === currentUser.id));
+      if (!touchedByMe) return false;
+    }
 
     if (search) {
       const haystack = [
@@ -733,8 +787,51 @@ function handleUnauthorized() {
   currentUser = null;
   userLimits = null;
   allLeads = [];
+  filterMineOnly = false;
+  initialSmartFilterApplied = false;
+  els.btnFilterMine?.classList.remove('btn-mine-active');
+  els.smartFocusBanner?.classList.add('hidden');
   if (els.appShell) els.appShell.classList.add('hidden');
   if (els.loginScreen) els.loginScreen.classList.remove('hidden');
+}
+
+function applySmartDefaultFilter() {
+  if (initialSmartFilterApplied) return;
+  initialSmartFilterApplied = true;
+
+  const today = getColombiaTodayStr();
+  const todayIsBiz = isBusinessDay(today);
+  const dueCount = allLeads.filter((l) => isLeadDueFollowUp(l, today)).length;
+  const nuevoCount = allLeads.filter((l) => (l.crmStatus || 'nuevo') === 'nuevo').length;
+
+  if (todayIsBiz && dueCount > 0) {
+    if (els.filterCrm) els.filterCrm.value = 'ALL';
+    if (els.filterSort) els.filterSort.value = 'followup_due';
+    setActiveFilter('DUE_FOLLOWUP');
+    if (els.smartFocusBanner && els.smartFocusText) {
+      els.smartFocusBanner.classList.remove('hidden');
+      els.smartFocusBanner.classList.add('due');
+      els.smartFocusText.textContent = `⏰ Tienes ${dueCount} seguimiento${
+        dueCount === 1 ? '' : 's'
+      } para hoy — atiende primero estos recordatorios.`;
+    }
+    return;
+  }
+
+  if (nuevoCount > 0) {
+    if (els.filterCrm) els.filterCrm.value = 'nuevo';
+    if (els.filterSort) els.filterSort.value = 'score_desc';
+    setActiveFilter('ALL');
+    if (els.smartFocusBanner && els.smartFocusText) {
+      els.smartFocusBanner.classList.remove('hidden', 'due');
+      els.smartFocusText.textContent = `🆕 Mostrando ${nuevoCount} prospecto${
+        nuevoCount === 1 ? '' : 's'
+      } nuevos sin contactar ordenados por mayor oportunidad.`;
+    }
+    return;
+  }
+
+  els.smartFocusBanner?.classList.add('hidden');
 }
 
 async function apiFetch(url, options = {}) {
@@ -755,6 +852,7 @@ async function fetchInitialLeads() {
     const data = await res.json();
     allLeads = data.leads || [];
     updateJobStatusUI(data.job);
+    applySmartDefaultFilter();
     renderTable();
   } catch (err) {
     appendConsoleLog('error', `Error cargando base de datos local: ${err.message}`);
@@ -1367,6 +1465,45 @@ document.querySelectorAll('.kpi-card, .filter-pill').forEach((el) => {
   el.addEventListener('click', () => {
     setActiveFilter(el.dataset.filter || 'ALL');
   });
+});
+
+document.querySelectorAll('.pipeline-step').forEach((step) => {
+  step.addEventListener('click', () => {
+    if (els.filterCrm) els.filterCrm.value = step.dataset.crm || 'ALL';
+    els.smartFocusBanner?.classList.add('hidden');
+    renderTable();
+  });
+});
+
+els.btnFilterMine?.addEventListener('click', () => {
+  filterMineOnly = !filterMineOnly;
+  els.btnFilterMine.classList.toggle('btn-mine-active', filterMineOnly);
+  renderTable();
+});
+
+function resetAllLeadFilters() {
+  if (els.filterSearch) els.filterSearch.value = '';
+  if (els.filterCrm) els.filterCrm.value = 'ALL';
+  if (els.filterSort) els.filterSort.value = 'score_desc';
+  filterMineOnly = false;
+  els.btnFilterMine?.classList.remove('btn-mine-active');
+  els.smartFocusBanner?.classList.add('hidden');
+  setActiveFilter('ALL');
+}
+
+els.btnResetFilters?.addEventListener('click', resetAllLeadFilters);
+els.btnFocusAll?.addEventListener('click', resetAllLeadFilters);
+
+els.btnFocusDue?.addEventListener('click', () => {
+  if (els.filterCrm) els.filterCrm.value = 'ALL';
+  if (els.filterSort) els.filterSort.value = 'followup_due';
+  setActiveFilter('DUE_FOLLOWUP');
+});
+
+els.btnFocusNew?.addEventListener('click', () => {
+  if (els.filterCrm) els.filterCrm.value = 'nuevo';
+  if (els.filterSort) els.filterSort.value = 'score_desc';
+  setActiveFilter('ALL');
 });
 
 els.scrapeForm.addEventListener('submit', async (e) => {

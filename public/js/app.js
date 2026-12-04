@@ -47,6 +47,13 @@ const els = {
   navAdmin: document.getElementById('nav-admin'),
   navDueBadge: document.getElementById('nav-due-badge'),
   navSearchDot: document.getElementById('nav-search-dot'),
+  mobileNavLeads: document.getElementById('mobile-nav-leads'),
+  mobileNavSearch: document.getElementById('mobile-nav-search'),
+  mobileNavTemplates: document.getElementById('mobile-nav-templates'),
+  mobileNavHelp: document.getElementById('mobile-nav-help'),
+  mobileNavAdmin: document.getElementById('mobile-nav-admin'),
+  mobileDueBadge: document.getElementById('mobile-due-badge'),
+  mobileSearchDot: document.getElementById('mobile-search-dot'),
   viewLeads: document.getElementById('view-leads'),
   viewSearch: document.getElementById('view-search'),
   viewTemplates: document.getElementById('view-templates'),
@@ -335,6 +342,7 @@ function updateJobStatusUI(job) {
 
     els.engineStatusPill?.classList.remove('hidden');
     els.navSearchDot?.classList.remove('hidden');
+    els.mobileSearchDot?.classList.remove('hidden');
     els.statusDot?.classList.add('running');
     if (els.statusText) {
       els.statusText.textContent = `Buscando (${ownerName}): ${job.processed || 0}/${job.foundCount || job.totalTarget}`;
@@ -352,6 +360,7 @@ function updateJobStatusUI(job) {
   } else {
     els.engineStatusPill?.classList.add('hidden');
     els.navSearchDot?.classList.add('hidden');
+    els.mobileSearchDot?.classList.add('hidden');
     els.statusDot?.classList.remove('running');
     if (els.statusText) els.statusText.textContent = 'Listo';
     els.btnStart?.classList.remove('hidden');
@@ -382,6 +391,10 @@ function renderStats() {
   if (els.navDueBadge) {
     els.navDueBadge.textContent = dueCount;
     els.navDueBadge.classList.toggle('hidden', dueCount === 0);
+  }
+  if (els.mobileDueBadge) {
+    els.mobileDueBadge.textContent = dueCount;
+    els.mobileDueBadge.classList.toggle('hidden', dueCount === 0);
   }
 
   if (els.kpiCardDue && els.badgeDueFollowUp) {
@@ -2183,11 +2196,21 @@ async function switchView(viewName) {
     help: els.navHelp,
     admin: els.navAdmin
   };
+  const mobileNavs = {
+    leads: els.mobileNavLeads,
+    search: els.mobileNavSearch,
+    templates: els.mobileNavTemplates,
+    help: els.mobileNavHelp,
+    admin: els.mobileNavAdmin
+  };
 
   for (const [key, section] of Object.entries(views)) {
     section?.classList.toggle('hidden', key !== viewName);
   }
   for (const [key, btn] of Object.entries(navs)) {
+    btn?.classList.toggle('active', key === viewName);
+  }
+  for (const [key, btn] of Object.entries(mobileNavs)) {
     btn?.classList.toggle('active', key === viewName);
   }
 
@@ -2196,6 +2219,9 @@ async function switchView(viewName) {
   if (els.viewSubtitle) els.viewSubtitle.textContent = meta.subtitle;
 
   closeSidebar();
+  if (window.innerWidth <= 768) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   if (viewName === 'templates') {
     await loadMyTemplates();
@@ -2219,6 +2245,9 @@ function applySessionUI() {
   els.navAdmin?.classList.toggle('hidden', !userLimits.isAdmin);
   els.navSearch?.classList.toggle('hidden', !userLimits.canScrape);
   els.navTemplates?.classList.toggle('hidden', !userLimits.canEdit);
+  els.mobileNavAdmin?.classList.toggle('hidden', !userLimits.isAdmin);
+  els.mobileNavSearch?.classList.toggle('hidden', !userLimits.canScrape);
+  els.mobileNavTemplates?.classList.toggle('hidden', !userLimits.canEdit);
   els.tplSharedWrap?.classList.toggle('hidden', !userLimits.isAdmin);
   els.btnClearAll?.classList.toggle('hidden', !userLimits.canDelete);
   els.scrapePanel?.classList.toggle('hidden', !userLimits.canScrape);
@@ -2432,6 +2461,9 @@ els.navSearch?.addEventListener('click', () => switchView('search'));
 els.navTemplates?.addEventListener('click', () => switchView('templates'));
 els.navHelp?.addEventListener('click', () => switchView('help'));
 els.navAdmin?.addEventListener('click', () => switchView('admin'));
+document.querySelectorAll('[data-mobile-view]').forEach((btn) => {
+  btn.addEventListener('click', () => switchView(btn.dataset.mobileView));
+});
 els.btnMobileMenu?.addEventListener('click', openSidebar);
 els.sidebarBackdrop?.addEventListener('click', closeSidebar);
 

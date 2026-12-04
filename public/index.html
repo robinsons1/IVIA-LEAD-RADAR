@@ -2,12 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>IVIA CRM &amp; Lead Radar | Ingversia</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=5" />
+  <link rel="stylesheet" href="/css/style.css?v=6" />
 </head>
 <body>
   <!-- ══ PANTALLA DE ACCESO (LOGIN PROPIO) ══ -->
@@ -834,6 +837,36 @@
         </section>
       </main>
     </div>
+
+    <!-- BARRA INFERIOR FIJA PARA CELULAR -->
+    <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Navegación móvil">
+      <button type="button" class="mobile-nav-item active" id="mobile-nav-leads" data-mobile-view="leads">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Prospectos</span>
+        <span class="mobile-nav-badge hidden" id="mobile-due-badge">0</span>
+      </button>
+
+      <button type="button" class="mobile-nav-item" id="mobile-nav-search" data-mobile-view="search">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>Buscar</span>
+        <span class="mobile-live-dot hidden" id="mobile-search-dot" title="Búsqueda en curso"></span>
+      </button>
+
+      <button type="button" class="mobile-nav-item" id="mobile-nav-templates" data-mobile-view="templates">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Mensajes</span>
+      </button>
+
+      <button type="button" class="mobile-nav-item" id="mobile-nav-help" data-mobile-view="help">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Guía</span>
+      </button>
+
+      <button type="button" class="mobile-nav-item hidden" id="mobile-nav-admin" data-mobile-view="admin">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Equipo</span>
+      </button>
+    </nav>
   </div>
 
   <!-- ══ MODAL DE DIAGNÓSTICO PROFUNDO, FICHA COMPLETA Y PITCH DE WHATSAPP / EMAIL ══ -->
@@ -1066,7 +1099,7 @@
 
   <div class="toast-stack" id="toast-stack"></div>
 
-  <script src="/js/colombiaCalendar.js?v=5"></script>
-  <script src="/js/app.js?v=5"></script>
+  <script src="/js/colombiaCalendar.js?v=6"></script>
+  <script src="/js/app.js?v=6"></script>
 </body>
 </html>

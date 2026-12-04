@@ -84,7 +84,7 @@ Verifica que arrancó bien y migró los datos:
 ```bash
 docker logs -f crm_radar
 # En otra terminal (o tras Ctrl+C):
-curl -s http://127.0.0.1:8087/api/health
+curl -s http://127.0.0.1:8088/api/health
 ```
 
 Debe responder `{"ok":true,"service":"ivia-crm-radar","leadsCount":83,...}`.
@@ -113,7 +113,7 @@ Debe responder `{"ok":true,"service":"ivia-crm-radar","leadsCount":83,...}`.
      - **Domain Names:** `crm.ingversia.com`
      - **Scheme:** `http`
      - **Forward Hostname / IP:** `100.92.40.116`
-     - **Forward Port:** `8087`
+     - **Forward Port:** `8088`
      - **Cache Assets:** ❌ **DESACTIVADO (OFF)** *(muy importante para no cachear el API)*
      - **Block Common Exploits:** ✅ **ACTIVADO (ON)**
      - **Websockets Support:** ✅ **ACTIVADO (ON)**
@@ -476,7 +476,7 @@ crontab -e
 Agrega esta línea junto a tus otros cron de las 9:05 PM (reemplaza `PEGA_AQUI_EL_HEX_DE_OPENSSL` por el `INTERNAL_SNAPSHOT_TOKEN` de `~/crm-server/.env`):
 
 ```cron
-5 21 * * * curl -sf -X POST -H "X-Snapshot-Token: PEGA_AQUI_EL_HEX_DE_OPENSSL" http://127.0.0.1:8087/api/internal/snapshot > /dev/null
+5 21 * * * curl -sf -X POST -H "X-Snapshot-Token: PEGA_AQUI_EL_HEX_DE_OPENSSL" http://127.0.0.1:8088/api/internal/snapshot > /dev/null
 ```
 
 ### 6.2 Archivo `~/rclone-server/docker-compose.yml` completo corregido
@@ -613,7 +613,7 @@ docker compose up -d
 
 ```bash
 # 1. Probar snapshot manual + subida a Google Drive
-curl -sf -X POST -H "X-Snapshot-Token: PEGA_AQUI_EL_HEX_DE_OPENSSL" http://127.0.0.1:8087/api/internal/snapshot
+curl -sf -X POST -H "X-Snapshot-Token: PEGA_AQUI_EL_HEX_DE_OPENSSL" http://127.0.0.1:8088/api/internal/snapshot
 docker exec rclone_sync /bin/sh /sync.sh
 docker exec rclone_sync rclone ls gdrive:NEXUS-Backups/crm_radar
 

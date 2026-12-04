@@ -16,27 +16,45 @@
       <div class="login-brand">
         <div class="brand-logo">
           <span class="brand-dot"></span>
-          <span class="brand-name" style="color:#0f172a;">IVIA</span>
-          <span class="brand-tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">CRM &amp; LEAD RADAR</span>
+          <span class="brand-name login-brand-name">IVIA</span>
+          <span class="brand-tag login-brand-tag">CRM &amp; LEAD RADAR</span>
         </div>
-        <p class="login-subtitle">Acceso privado al panel comercial y auditoría de prospectos · Ingversia</p>
+        <h1 class="login-title">Bienvenido de nuevo</h1>
+        <p class="login-subtitle">Accede al panel comercial y auditoría técnica de prospectos · Ingversia</p>
       </div>
 
       <form id="login-form" class="login-form">
         <div class="form-field">
           <label for="login-username">Usuario</label>
-          <input type="text" id="login-username" autocomplete="username" placeholder="Ej. robinson" required />
+          <div class="login-input-wrap">
+            <svg class="login-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <input type="text" id="login-username" autocomplete="username" placeholder="Ej. robinson" required />
+          </div>
         </div>
+
         <div class="form-field">
           <label for="login-password">Contraseña</label>
-          <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••" required />
+          <div class="login-input-wrap">
+            <svg class="login-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <input type="password" id="login-password" autocomplete="current-password" placeholder="Ingresa tu contraseña" required />
+            <button type="button" class="login-pwd-toggle" id="btn-toggle-login-pwd" title="Mostrar u ocultar contraseña" aria-label="Mostrar contraseña">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
+
         <div class="login-error hidden" id="login-error"></div>
+
         <button type="submit" class="btn btn-primary btn-lg login-submit" id="btn-login-submit">
-          Ingresar al CRM
+          <span>Ingresar al CRM</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
         </button>
       </form>
-      <p class="login-footnote">Cada acción queda registrada con tu perfil de usuario.</p>
+
+      <div class="login-footnote">
+        <span class="login-shield">🛡️</span>
+        <span>Sesión protegida · Cada cambio queda registrado con tu perfil</span>
+      </div>
     </div>
   </section>
 
@@ -565,7 +583,7 @@
           </form>
 
           <div class="table-responsive" style="margin-top:1rem;">
-            <table class="leads-table admin-table">
+            <table class="admin-table admin-users-table">
               <thead>
                 <tr>
                   <th>Nombre</th>
@@ -601,13 +619,14 @@
               <option value="LOGIN">Inicios de sesión</option>
               <option value="USER_CREATE">Creación de perfiles</option>
               <option value="USER_UPDATE">Edición de perfiles</option>
+              <option value="HISTORY_BACKFILL">Asignación histórica</option>
             </select>
             <input type="text" id="audit-filter-search" class="audit-search-input" placeholder="Buscar negocio, usuario o detalle..." />
             <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-audit-logs">🔄 Actualizar</button>
           </div>
 
           <div class="table-responsive" style="margin-top:0.85rem; max-height:420px; overflow-y:auto;">
-            <table class="leads-table admin-table">
+            <table class="admin-table admin-audit-table">
               <thead>
                 <tr>
                   <th>Fecha / Hora</th>

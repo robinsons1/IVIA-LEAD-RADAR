@@ -5,7 +5,6 @@ const express = require('express');
 const cors = require('cors');
 const {
   DATA_DIR,
-  getLeadsCount,
   loadLeads,
   loadLeadById,
   upsertLead,
@@ -19,11 +18,12 @@ const {
   listAuditLogs,
   createWalSnapshot
 } = require('./storage/db');
-const { getDb } = require('./storage/sqlite');
+const { getDb, backfillUnassignedHistoryToAdmin } = require('./storage/sqlite');
 const {
   getClientIp,
   getUserLimits,
   ensureInitialAdmin,
+  getPrimaryAdminUser,
   authenticateUser,
   getSessionFromRequest,
   revokeSessionFromRequest,
@@ -56,8 +56,81 @@ const { exportLeadsToCsv, exportLeadsToExcel } = require('./export/exporter');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors());
+
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+if (allowedOrigins.length > 0) {
+  app.use(
+    cors({
+      origin(origin, cb) {
+        if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+        return cb(new Error('Origen no permitido por CORS'));
+      },
+      credentials: true
+    })
+  );
+}
+
+// Cabeceras defensivas HTTP (OWASP A05)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: https:",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'"
+    ].join('; ')
+  );
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  if (req.secure || proto === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Validación CSRF Origin/Referer en rutas mutadoras /api/*
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return next();
+  if (req.path === '/internal/snapshot') return next();
+
+  const expectedHost = req.get('host');
+  const origin = req.get('origin');
+  const referer = req.get('referer');
+
+  if (origin) {
+    try {
+      if (new URL(origin).host !== expectedHost) {
+        return res.status(403).json({ error: 'Solicitud bloqueada por validación de origen (CSRF).' });
+      }
+    } catch (_) {
+      return res.status(403).json({ error: 'Origen inválido.' });
+    }
+  } else if (referer) {
+    try {
+      if (new URL(referer).host !== expectedHost) {
+        return res.status(403).json({ error: 'Referrer inválido (CSRF).' });
+      }
+    } catch (_) {
+      return res.status(403).json({ error: 'Referrer inválido.' });
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
@@ -142,6 +215,10 @@ function initializeApp() {
   getDb();
   ensureInitialAdmin();
   rescoreAndMigrateLeads({ onlyIfNeeded: true });
+  const primaryAdmin = getPrimaryAdminUser();
+  if (primaryAdmin) {
+    backfillUnassignedHistoryToAdmin(primaryAdmin);
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -150,15 +227,15 @@ function initializeApp() {
 
 app.get('/api/health', (req, res) => {
   try {
-    const leadsCount = getLeadsCount();
+    getDb();
     res.json({
       ok: true,
       service: 'ivia-crm-radar',
-      leadsCount,
       uptimeSec: Math.floor(process.uptime())
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('[HEALTH] Error:', err.message);
+    res.status(500).json({ ok: false, error: 'Error interno del servidor' });
   }
 });
 
@@ -202,7 +279,14 @@ app.get('/api/auth/me', (req, res) => {
 app.post('/api/auth/change-password', requireAuth, (req, res) => {
   try {
     const { currentPassword = '', newPassword = '' } = req.body || {};
-    changeOwnPassword(req.user.id, currentPassword, newPassword, req.user, getClientIp(req));
+    changeOwnPassword(
+      req.user.id,
+      currentPassword,
+      newPassword,
+      req.user,
+      getClientIp(req),
+      req.sessionTokenHash
+    );
     res.json({ ok: true, message: 'Contraseña actualizada correctamente.' });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message });
@@ -263,7 +347,8 @@ app.post('/api/internal/snapshot', (req, res) => {
       integrity: info.integrity
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[SNAPSHOT] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al generar snapshot.' });
   }
 });
 
@@ -490,7 +575,8 @@ app.post('/api/audit-single', requireRole('admin', 'operador'), async (req, res)
 
     res.json({ ok: true, lead, auditChange: auditChange || null });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[AUDIT-SINGLE] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al auditar el negocio.' });
   }
 });
 
@@ -550,7 +636,8 @@ app.post('/api/leads/:id/reaudit', requireRole('admin', 'operador'), async (req,
     });
     res.json({ ok: true, lead: updated, auditChange: auditChange || null });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[REAUDIT] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al re-auditar el sitio.' });
   }
 });
 
@@ -563,7 +650,8 @@ app.post('/api/leads/rescore', requireRole('admin'), (req, res) => {
     });
     res.json({ ok: true, total: result.total, stats: computeStats(result.leads), leads: result.leads });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[RESCORE] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al recalcular prospectos.' });
   }
 });
 
@@ -605,7 +693,8 @@ app.get('/api/export/xlsx', requireRole('admin', 'operador'), async (req, res) =
     });
     res.download(filePath, path.basename(filePath));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[EXPORT-XLSX] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al exportar Excel.' });
   }
 });
 
@@ -624,7 +713,8 @@ app.get('/api/export/csv', requireRole('admin', 'operador'), (req, res) => {
     });
     res.download(filePath, path.basename(filePath));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[EXPORT-CSV] Error:', err.message);
+    res.status(500).json({ error: 'Error interno al exportar CSV.' });
   }
 });
 

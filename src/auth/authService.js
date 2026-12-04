@@ -6,7 +6,9 @@ const VALID_ROLES = ['admin', 'operador', 'visor'];
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,32}$/;
 
 const loginAttempts = new Map();
+const ipLoginAttempts = new Map();
 const MAX_LOGIN_ATTEMPTS = 7;
+const MAX_IP_LOGIN_ATTEMPTS = 20;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 function getSessionTtlMs() {
@@ -196,33 +198,58 @@ function pruneExpiredSessions() {
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
 }
 
-function checkLoginRateLimit(ip, username) {
-  const key = `${ip}|${String(username || '').toLowerCase()}`;
-  const now = Date.now();
-  const entry = loginAttempts.get(key);
-  if (!entry) return { allowed: true };
+function pruneLoginAttempts(now = Date.now()) {
+  if (loginAttempts.size > 500) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (now - v.firstAttemptAt > LOGIN_WINDOW_MS) loginAttempts.delete(k);
+    }
+  }
+  if (ipLoginAttempts.size > 500) {
+    for (const [k, v] of ipLoginAttempts.entries()) {
+      if (now - v.firstAttemptAt > LOGIN_WINDOW_MS) ipLoginAttempts.delete(k);
+    }
+  }
+}
 
+function checkBucketLimit(map, key, maxAttempts, now) {
+  const entry = map.get(key);
+  if (!entry) return { allowed: true };
   if (now - entry.firstAttemptAt > LOGIN_WINDOW_MS) {
-    loginAttempts.delete(key);
+    map.delete(key);
     return { allowed: true };
   }
-
-  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+  if (entry.count >= maxAttempts) {
     const retryAfterSec = Math.ceil((LOGIN_WINDOW_MS - (now - entry.firstAttemptAt)) / 1000);
     return { allowed: false, retryAfterSec };
   }
   return { allowed: true };
 }
 
-function recordFailedLoginAttempt(ip, username) {
-  const key = `${ip}|${String(username || '').toLowerCase()}`;
-  const now = Date.now();
-  const entry = loginAttempts.get(key);
+function incrementBucket(map, key, now) {
+  const entry = map.get(key);
   if (!entry || now - entry.firstAttemptAt > LOGIN_WINDOW_MS) {
-    loginAttempts.set(key, { count: 1, firstAttemptAt: now });
+    map.set(key, { count: 1, firstAttemptAt: now });
   } else {
     entry.count += 1;
   }
+}
+
+function checkLoginRateLimit(ip, username) {
+  const now = Date.now();
+  pruneLoginAttempts(now);
+  const ipCheck = checkBucketLimit(ipLoginAttempts, String(ip), MAX_IP_LOGIN_ATTEMPTS, now);
+  if (!ipCheck.allowed) return ipCheck;
+
+  const key = `${ip}|${String(username || '').toLowerCase()}`;
+  return checkBucketLimit(loginAttempts, key, MAX_LOGIN_ATTEMPTS, now);
+}
+
+function recordFailedLoginAttempt(ip, username) {
+  const now = Date.now();
+  pruneLoginAttempts(now);
+  const key = `${ip}|${String(username || '').toLowerCase()}`;
+  incrementBucket(loginAttempts, key, now);
+  incrementBucket(ipLoginAttempts, String(ip), now);
 }
 
 function clearFailedLoginAttempts(ip, username) {
@@ -531,7 +558,22 @@ function updateUser(id, updates, actor, ipAddress = null) {
   return formatPublicUser(updated);
 }
 
-function changeOwnPassword(userId, currentPassword, newPassword, actor, ipAddress = null) {
+function getPrimaryAdminUser() {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY created_at ASC LIMIT 1")
+    .get();
+  return formatPublicUser(row);
+}
+
+function changeOwnPassword(
+  userId,
+  currentPassword,
+  newPassword,
+  actor,
+  ipAddress = null,
+  currentSessionTokenHash = null
+) {
   const db = getDb();
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(String(userId));
   if (!row) {
@@ -548,6 +590,14 @@ function changeOwnPassword(userId, currentPassword, newPassword, actor, ipAddres
   const nextHash = hashPassword(newPassword);
   runTransaction(db, () => {
     db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(nextHash, now, row.id);
+    if (currentSessionTokenHash) {
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(
+        row.id,
+        currentSessionTokenHash
+      );
+    } else {
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.id);
+    }
     recordAuditLog({
       actor,
       action: 'PASSWORD_CHANGE',
@@ -566,6 +616,7 @@ module.exports = {
   getClientIp,
   getUserLimits,
   ensureInitialAdmin,
+  getPrimaryAdminUser,
   authenticateUser,
   getSessionFromRequest,
   revokeSessionFromRequest,

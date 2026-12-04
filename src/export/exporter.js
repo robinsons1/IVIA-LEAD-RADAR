@@ -4,9 +4,27 @@ const ExcelJS = require('exceljs');
 const { OUTPUT_DIR, ensureDirs } = require('../storage/db');
 const { getColombiaTodayStr } = require('../../public/js/colombiaCalendar');
 
+function sanitizeSpreadsheetText(val) {
+  if (val === null || val === undefined) return '';
+  const str = String(val);
+  const trimmed = str.trimStart();
+  if (!trimmed) return str;
+  if (/^[=@\t\r]/.test(trimmed)) {
+    return `'${str}`;
+  }
+  if (/^[+-]/.test(trimmed)) {
+    // Preservar teléfonos internacionales legítimos (+57 310 123 4567)
+    if (/^\+\d[\d\s()-]{5,}$/.test(trimmed) && !/[+*/=]/.test(trimmed.slice(1))) {
+      return str;
+    }
+    return `'${str}`;
+  }
+  return str;
+}
+
 function escapeCsvField(val) {
   if (val === null || val === undefined) return '';
-  const str = String(val).replace(/\r?\n/g, ' ');
+  const str = sanitizeSpreadsheetText(String(val).replace(/\r?\n/g, ' '));
   if (str.includes(',') || str.includes('"') || str.includes(';')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -154,35 +172,35 @@ async function exportLeadsToExcel(leads, customFilename = null) {
   for (const lead of leads) {
     const row = sheet.addRow({
       score: lead.score || 0,
-      priority: lead.priority || 'MEDIA',
-      crmStatus: (lead.crmStatus || 'nuevo').toUpperCase(),
-      name: lead.name || '',
-      category: lead.category || '',
-      primaryLabel: lead.primaryLabel || '',
-      recommendedPlan: lead.recommendedPlan || '',
-      phone: lead.phone || '',
+      priority: sanitizeSpreadsheetText(lead.priority || 'MEDIA'),
+      crmStatus: sanitizeSpreadsheetText((lead.crmStatus || 'nuevo').toUpperCase()),
+      name: sanitizeSpreadsheetText(lead.name || ''),
+      category: sanitizeSpreadsheetText(lead.category || ''),
+      primaryLabel: sanitizeSpreadsheetText(lead.primaryLabel || ''),
+      recommendedPlan: sanitizeSpreadsheetText(lead.recommendedPlan || ''),
+      phone: sanitizeSpreadsheetText(lead.phone || ''),
       isWhatsappMobile: lead.isWhatsappMobile ? 'SÍ (Móvil)' : 'No / Fijo',
       whatsappLink: lead.whatsappUrl
         ? { text: 'Abrir WhatsApp →', hyperlink: lead.whatsappUrl }
         : 'Sin móvil',
-      emails: (lead.audit?.allEmails || []).join(', '),
-      website: lead.audit?.normalizedUrl || lead.website || 'SIN SITIO WEB',
+      emails: sanitizeSpreadsheetText((lead.audit?.allEmails || []).join(', ')),
+      website: sanitizeSpreadsheetText(lead.audit?.normalizedUrl || lead.website || 'SIN SITIO WEB'),
       ssl:
         lead.audit?.urlType === 'CUSTOM_DOMAIN'
           ? lead.audit?.hasValidSsl
             ? 'SÍ (HTTPS)'
             : 'NO (Inseguro)'
           : 'N/A',
-      mx: lead.audit?.mxProvider || 'N/A',
+      mx: sanitizeSpreadsheetText(lead.audit?.mxProvider || 'N/A'),
       rating: lead.rating || 0,
       reviewsCount: lead.reviewsCount || 0,
-      city: lead.city || '',
-      address: lead.address || '',
-      painTags: (lead.painTags || []).join(' · '),
+      city: sanitizeSpreadsheetText(lead.city || ''),
+      address: sanitizeSpreadsheetText(lead.address || ''),
+      painTags: sanitizeSpreadsheetText((lead.painTags || []).join(' · ')),
       followUpCount: lead.followUpCount || 0,
-      nextFollowUpAt: lead.nextFollowUpAt || '',
-      notes: lead.notes || '',
-      pitch: lead.customPitch || lead.pitches?.whatsappDirect || ''
+      nextFollowUpAt: sanitizeSpreadsheetText(lead.nextFollowUpAt || ''),
+      notes: sanitizeSpreadsheetText(lead.notes || ''),
+      pitch: sanitizeSpreadsheetText(lead.customPitch || lead.pitches?.whatsappDirect || '')
     });
 
     row.height = 22;
@@ -222,6 +240,7 @@ async function exportLeadsToExcel(leads, customFilename = null) {
 }
 
 module.exports = {
+  sanitizeSpreadsheetText,
   exportLeadsToCsv,
   exportLeadsToExcel
 };

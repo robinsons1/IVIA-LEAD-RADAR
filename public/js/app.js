@@ -1746,7 +1746,8 @@ const ACTION_LABELS = {
   LEADS_RESCORE: '⚙️ Recálculo score',
   EXPORT_XLSX: '📊 Exportación Excel',
   EXPORT_CSV: '📄 Exportación CSV',
-  MIGRATE_JSON: '📦 Migración JSON'
+  MIGRATE_JSON: '📦 Migración JSON',
+  HISTORY_BACKFILL: '🗂️ Asignación histórica'
 };
 
 function formatDateTimeCO(isoStr) {
@@ -1893,6 +1894,14 @@ async function bootstrapSession() {
     handleUnauthorized();
   }
 }
+
+const btnToggleLoginPwd = document.getElementById('btn-toggle-login-pwd');
+btnToggleLoginPwd?.addEventListener('click', () => {
+  if (!els.loginPassword) return;
+  const isPwd = els.loginPassword.type === 'password';
+  els.loginPassword.type = isPwd ? 'text' : 'password';
+  btnToggleLoginPwd.setAttribute('aria-label', isPwd ? 'Ocultar contraseña' : 'Mostrar contraseña');
+});
 
 els.loginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IVIA Lead Radar | Buscador y Auditor de Clientes Potenciales</title>
+  <title>IVIA CRM &amp; Lead Radar | Ingversia</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=2" />
+  <link rel="stylesheet" href="/css/style.css?v=3" />
 </head>
 <body>
   <!-- ══ PANTALLA DE ACCESO (LOGIN PROPIO) ══ -->
@@ -53,291 +53,450 @@
     </div>
   </section>
 
-  <div id="app-shell" class="hidden">
-  <!-- ══ NAVBAR EJECUTIVA IVIA ══ -->
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand-wrap">
+  <!-- ══ WORKSPACE PRINCIPAL (SIDEBAR + 3 VISTAS CLARAS) ══ -->
+  <div id="app-shell" class="app-layout hidden">
+    <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+    <!-- SIDEBAR OSCURA EJECUTIVA -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
         <div class="brand-logo">
           <span class="brand-dot"></span>
           <span class="brand-name">IVIA</span>
-          <span class="brand-tag">LEAD RADAR</span>
+          <span class="brand-tag">CRM</span>
         </div>
-        <span class="brand-subtitle">Motor de Prospección &amp; Auditoría Digital · Ingversia</span>
+        <span class="sidebar-org">Ingversia · Prospección Comercial</span>
       </div>
 
-      <div class="topbar-actions">
-        <div class="engine-status" id="engine-status-pill">
-          <span class="status-dot" id="engine-status-dot"></span>
-          <span id="engine-status-text">Motor Playwright Listo</span>
-        </div>
-
-        <button class="btn btn-outline" id="btn-open-single-audit" title="Auditar un negocio o página web manualmente">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <span>Auditar 1 Web</span>
+      <nav class="sidebar-nav" aria-label="Navegación principal">
+        <button type="button" class="nav-item active" id="nav-leads" data-view="leads">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="nav-label">Prospectos</span>
+          <span class="nav-badge hidden" id="nav-due-badge">0</span>
         </button>
 
-        <a href="/api/export/xlsx" id="btn-export-xlsx" class="btn btn-emerald" title="Descargar base de datos en formato Excel (.xlsx)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Exportar Excel (.xlsx)</span>
-        </a>
-
-        <a href="/api/export/csv" id="btn-export-csv" class="btn btn-outline" title="Descargar en formato CSV">
-          <span>CSV</span>
-        </a>
-
-        <button type="button" class="btn btn-outline hidden" id="btn-open-admin" title="Crear perfiles y ver bitácora de cambios">
-          👥 Usuarios y Actividad
+        <button type="button" class="nav-item" id="nav-search" data-view="search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="nav-label">Buscar clientes</span>
+          <span class="nav-live-dot hidden" id="nav-search-dot" title="Búsqueda en curso"></span>
         </button>
 
-        <div class="user-session-chip" id="user-session-badge">
-          <span id="user-session-name">Usuario</span>
-          <span class="user-role-pill" id="user-session-role">Rol</span>
-        </div>
-
-        <button type="button" class="btn btn-outline btn-sm" id="btn-open-password" title="Cambiar mi contraseña">
-          🔑 Clave
+        <button type="button" class="nav-item hidden" id="nav-admin" data-view="admin">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span class="nav-label">Equipo y actividad</span>
         </button>
+      </nav>
 
-        <button type="button" class="btn btn-outline btn-sm" id="btn-logout" title="Cerrar sesión">
-          Salir
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <main class="container">
-    <!-- ══ PANEL 1: BUSCADOR DE PROSPECTOS + PLANTILLAS DE NICHOS ══ -->
-    <section class="search-panel card" id="scrape-panel">
-      <div class="search-panel-header">
-        <div>
-          <h2>Descubrir y Auditar Clientes Potenciales en Google Maps</h2>
-          <p>Extrae negocios reales gratis con Playwright, revisa si no tienen web, si usan Instagram/Gmail o si su web falla, y genera el mensaje de WhatsApp listo para enviar.</p>
-        </div>
-        <div class="niche-presets">
-          <span class="preset-label">Nichos rentables IVIA:</span>
-          <button type="button" class="preset-chip" data-query="Clínicas Odontológicas" data-location="Chapinero, Bogotá">🦷 Odontólogos</button>
-          <button type="button" class="preset-chip" data-query="Firmas de Abogados" data-location="Bogotá">⚖️ Abogados</button>
-          <button type="button" class="preset-chip" data-query="Contadores y Asesoría Contable" data-location="Bogotá">📊 Contadores</button>
-          <button type="button" class="preset-chip" data-query="Consultorios Médicos" data-location="Usaquén, Bogotá">🏥 Consultorios</button>
-          <button type="button" class="preset-chip" data-query="Ferreterías y Materiales" data-location="Bogotá">🏗️ Ferreterías</button>
-          <button type="button" class="preset-chip" data-query="Inmobiliarias" data-location="Medellín">🏢 Inmobiliarias</button>
-          <button type="button" class="preset-chip" data-query="Talleres Automotrices" data-location="Bogotá">🔧 Talleres</button>
-          <button type="button" class="preset-chip" data-query="Empresas de Seguridad y Salud en el Trabajo SST" data-location="Bogotá">🛡️ Empresas SST</button>
-        </div>
-      </div>
-
-      <form id="scrape-form" class="search-form">
-        <div class="form-field">
-          <label for="input-query">Rubro o Tipo de Negocio</label>
-          <input type="text" id="input-query" value="Clínicas Odontológicas" placeholder="Ej. Odontólogos, Abogados, Ferreterías, Clínicas..." required />
-        </div>
-
-        <div class="form-field">
-          <label for="input-location">Ciudad, Localidad o Barrio</label>
-          <input type="text" id="input-location" value="Chapinero, Bogotá" placeholder="Ej. Chapinero Bogotá, El Poblado Medellín, Cali..." required />
-        </div>
-
-        <div class="form-field form-field-sm">
-          <label for="input-limit">Máx. Negocios</label>
-          <select id="input-limit">
-            <option value="5">5 (Prueba rápida)</option>
-            <option value="10">10 prospectos</option>
-            <option value="15" selected>15 prospectos</option>
-            <option value="20">20 prospectos</option>
-            <option value="30">30 prospectos</option>
-            <option value="50">50 prospectos</option>
-            <option value="100">100 prospectos</option>
-          </select>
-        </div>
-
-        <div class="form-field form-options">
-          <label class="checkbox-label" title="Analiza si la web carga, si tiene SSL, servidor de correo MX, botón de WhatsApp y correos @gmail">
-            <input type="checkbox" id="input-audit" checked />
-            <span>Auditoría profunda (SSL, MX, Correos, WhatsApp)</span>
-          </label>
-          <label class="checkbox-label" id="option-headless-wrap" title="Desmarca esta opción si quieres ver la ventana de Chromium navegando en vivo">
-            <input type="checkbox" id="input-headless" checked />
-            <span>Modo silencioso en segundo plano (Headless)</span>
-          </label>
-        </div>
-
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary btn-lg" id="btn-start-scrape">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            <span>Buscar Clientes Ahora</span>
-          </button>
-          <button type="button" class="btn btn-danger btn-lg hidden" id="btn-stop-scrape">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="6" y="6" width="12" height="12"/></svg>
-            <span>Detener</span>
-          </button>
-        </div>
-      </form>
-
-      <!-- CONSOLA EN VIVO ESTILO IVIA -->
-      <div class="live-console" id="live-console">
-        <div class="console-bar">
-          <div class="console-dots">
-            <span class="dot red"></span>
-            <span class="dot yellow"></span>
-            <span class="dot green"></span>
+      <div class="sidebar-footer">
+        <div class="sidebar-user-card">
+          <div class="user-avatar" id="user-avatar-initials">U</div>
+          <div class="sidebar-user-meta">
+            <div class="sidebar-user-name" id="user-session-name">Usuario</div>
+            <div class="sidebar-user-role" id="user-session-role">Rol</div>
           </div>
-          <div class="console-title" id="console-progress-label">Consola de Telemetría IVIA · Esperando orden de búsqueda</div>
-          <button type="button" class="btn-clear-log" id="btn-toggle-console">Ocultar / Mostrar Log</button>
         </div>
-        <div class="progress-track">
-          <div class="progress-fill" id="scrape-progress-bar" style="width: 0%"></div>
-        </div>
-        <div class="console-body" id="console-logs">
-          <div class="log-entry info">Sistema listo. Selecciona un nicho arriba o usa en consola: <code>npm run scrape -- --query "Odontólogos" --location "Bogotá" --limit 15</code></div>
+
+        <div class="sidebar-user-actions">
+          <button type="button" class="sidebar-action-btn" id="btn-open-password" title="Cambiar mi contraseña">
+            🔑 Cambiar clave
+          </button>
+          <button type="button" class="sidebar-action-btn danger" id="btn-logout" title="Cerrar sesión">
+            Salir
+          </button>
         </div>
       </div>
-    </section>
+    </aside>
 
-    <!-- ══ PANEL 2: TARJETAS KPI / FILTROS DE DOLOR DIGITAL ══ -->
-    <section class="kpi-grid">
-      <button type="button" class="kpi-card active" data-filter="ALL">
-        <div class="kpi-top">
-          <span class="kpi-label">Total Prospectos</span>
-          <span class="kpi-badge slate">Base Local</span>
+    <!-- ÁREA DE TRABAJO -->
+    <div class="workspace">
+      <header class="workspace-header">
+        <div class="workspace-header-left">
+          <button type="button" class="btn-mobile-menu" id="btn-mobile-menu" aria-label="Abrir menú">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 class="workspace-title" id="view-title">Prospectos y Seguimiento</h1>
+            <p class="workspace-subtitle" id="view-subtitle">Filtra oportunidades, actualiza estados CRM y contacta por WhatsApp en 1 clic.</p>
+          </div>
         </div>
-        <div class="kpi-value" id="stat-total">0</div>
-        <div class="kpi-sub">Todos los negocios analizados</div>
-      </button>
 
-      <button type="button" class="kpi-card" id="kpi-card-due" data-filter="DUE_FOLLOWUP">
-        <div class="kpi-top">
-          <span class="kpi-label">⏰ Seguimientos Hoy</span>
-          <span class="kpi-badge slate" id="badge-due-followup">Al día</span>
-        </div>
-        <div class="kpi-value" id="stat-due-followup">0</div>
-        <div class="kpi-sub" id="sub-due-followup">72h hábiles (L-V sin festivos CO)</div>
-      </button>
+        <div class="workspace-header-actions">
+          <div class="engine-status hidden" id="engine-status-pill">
+            <span class="status-dot" id="engine-status-dot"></span>
+            <span id="engine-status-text">Listo</span>
+          </div>
 
-      <button type="button" class="kpi-card" data-filter="NO_WEBSITE">
-        <div class="kpi-top">
-          <span class="kpi-label">🔴 Sin Página Web</span>
-          <span class="kpi-badge red">Prioridad #1</span>
-        </div>
-        <div class="kpi-value" id="stat-no-website">0</div>
-        <div class="kpi-sub">Ideales para Plan Básico ($89k) o Estándar</div>
-      </button>
-
-      <button type="button" class="kpi-card" data-filter="SOCIAL_ONLY">
-        <div class="kpi-top">
-          <span class="kpi-label">🟠 Solo Redes / Linktree</span>
-          <span class="kpi-badge amber">Sin Dominio</span>
-        </div>
-        <div class="kpi-value" id="stat-social-only">0</div>
-        <div class="kpi-sub">Solo tienen Instagram, FB o wa.me</div>
-      </button>
-
-      <button type="button" class="kpi-card" data-filter="BROKEN_OR_INSECURE">
-        <div class="kpi-top">
-          <span class="kpi-label">🚨 Web Caída o Sin SSL</span>
-          <span class="kpi-badge red">Urgencia</span>
-        </div>
-        <div class="kpi-value" id="stat-broken">0</div>
-        <div class="kpi-sub">Sitio roto (404/DNS) o "No Seguro"</div>
-      </button>
-
-      <button type="button" class="kpi-card" data-filter="GENERIC_EMAIL">
-        <div class="kpi-top">
-          <span class="kpi-label">🟡 Usan @gmail / @hotmail</span>
-          <span class="kpi-badge blue">Correo Corp.</span>
-        </div>
-        <div class="kpi-value" id="stat-generic-email">0</div>
-        <div class="kpi-sub">Oportunidad de Correo Corporativo</div>
-      </button>
-
-      <button type="button" class="kpi-card" data-filter="WHATSAPP_MOBILE">
-        <div class="kpi-top">
-          <span class="kpi-label">🟢 Con WhatsApp Móvil</span>
-          <span class="kpi-badge emerald">1-Clic Listo</span>
-        </div>
-        <div class="kpi-value" id="stat-whatsapp">0</div>
-        <div class="kpi-sub">Línea celular 3xx para mensaje directo</div>
-      </button>
-
-      <button type="button" class="kpi-card" id="kpi-card-changes" data-filter="AUDIT_CHANGED">
-        <div class="kpi-top">
-          <span class="kpi-label">🔔 Cambios Detectados</span>
-          <span class="kpi-badge slate" id="badge-audit-changes">Sin cambios</span>
-        </div>
-        <div class="kpi-value" id="stat-audit-changes">0</div>
-        <div class="kpi-sub">Negocios re-auditados con cambios</div>
-      </button>
-    </section>
-
-    <!-- ══ PANEL 3: TABLA INTERACTIVA DE PROSPECTOS & MINI-CRM ══ -->
-    <section class="leads-section card">
-      <div class="leads-toolbar">
-        <div class="toolbar-left">
-          <div class="search-box">
+          <button type="button" class="btn btn-light-outline" id="btn-open-single-audit" title="Analizar un negocio puntual o sitio web">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" id="filter-search" placeholder="Buscar por nombre, rubro, ciudad, correo o teléfono..." />
+            <span>Auditar 1 negocio</span>
+          </button>
+
+          <a href="/api/export/xlsx" id="btn-export-xlsx" class="btn btn-emerald" title="Descargar base de datos en Excel (.xlsx)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Excel</span>
+          </a>
+
+          <a href="/api/export/csv" id="btn-export-csv" class="btn btn-light-outline" title="Descargar en CSV">
+            <span>CSV</span>
+          </a>
+        </div>
+      </header>
+
+      <main class="workspace-main">
+        <!-- ══ VISTA 1: PROSPECTOS & MINI-CRM ══ -->
+        <section id="view-leads" class="view-section">
+          <div class="kpi-grid-4">
+            <button type="button" class="kpi-card active" data-filter="ALL">
+              <div class="kpi-top">
+                <span class="kpi-label">Total prospectos</span>
+                <span class="kpi-badge slate">Base CRM</span>
+              </div>
+              <div class="kpi-value" id="stat-total">0</div>
+              <div class="kpi-sub">Negocios registrados en el equipo</div>
+            </button>
+
+            <button type="button" class="kpi-card" id="kpi-card-due" data-filter="DUE_FOLLOWUP">
+              <div class="kpi-top">
+                <span class="kpi-label">Seguimientos hoy</span>
+                <span class="kpi-badge slate" id="badge-due-followup">Al día</span>
+              </div>
+              <div class="kpi-value" id="stat-due-followup">0</div>
+              <div class="kpi-sub" id="sub-due-followup">Recordatorios en días hábiles</div>
+            </button>
+
+            <button type="button" class="kpi-card" data-filter="NO_WEBSITE">
+              <div class="kpi-top">
+                <span class="kpi-label">Sin página web</span>
+                <span class="kpi-badge red">Prioridad #1</span>
+              </div>
+              <div class="kpi-value" id="stat-priority-hot">0</div>
+              <div class="kpi-sub">Ideales para presentar propuesta web</div>
+            </button>
+
+            <button type="button" class="kpi-card" data-filter="WHATSAPP_MOBILE">
+              <div class="kpi-top">
+                <span class="kpi-label">Con WhatsApp directo</span>
+                <span class="kpi-badge emerald">1-Clic listo</span>
+              </div>
+              <div class="kpi-value" id="stat-whatsapp">0</div>
+              <div class="kpi-sub">Celular listo para escribir ahora</div>
+            </button>
           </div>
 
-          <select id="filter-crm" class="toolbar-select">
-            <option value="ALL">Estado CRM: Todos</option>
-            <option value="nuevo">🆕 Nuevos (Sin contactar)</option>
-            <option value="contactado">📤 Contactados</option>
-            <option value="interesado">🔥 Interesados</option>
-            <option value="propuesta">📋 Propuesta enviada</option>
-            <option value="cliente">✅ Clientes cerrados</option>
-            <option value="descartado">❌ Descartados</option>
-          </select>
+          <section class="leads-section card">
+            <div class="leads-toolbar">
+              <div class="toolbar-left">
+                <div class="search-box">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="text" id="filter-search" placeholder="Buscar negocio, rubro, ciudad, correo o teléfono..." />
+                </div>
 
-          <select id="filter-sort" class="toolbar-select">
-            <option value="score_desc">Ordenar: Mayor Score IVIA</option>
-            <option value="last_contact_asc">Ordenar: Último Contacto (Más antiguos)</option>
-            <option value="last_contact_desc">Ordenar: Último Contacto (Más recientes)</option>
-            <option value="audit_change">Ordenar: Cambios Recientes</option>
-            <option value="followup_due">Ordenar: Seguimientos Vencidos</option>
-            <option value="reviews_desc">Ordenar: Más Reseñas en Maps</option>
-            <option value="recent">Ordenar: Más Recientes</option>
-          </select>
-        </div>
+                <select id="filter-crm" class="toolbar-select">
+                  <option value="ALL">Estado: Todos</option>
+                  <option value="nuevo">🆕 Nuevos (sin contactar)</option>
+                  <option value="contactado">📤 Contactados</option>
+                  <option value="interesado">🔥 Interesados</option>
+                  <option value="propuesta">📋 Propuesta enviada</option>
+                  <option value="cliente">✅ Clientes cerrados</option>
+                  <option value="descartado">❌ Descartados</option>
+                </select>
 
-        <div class="toolbar-right">
-          <span class="results-counter" id="results-counter">Mostrando 0 prospectos</span>
-          <button type="button" class="btn btn-ghost-danger btn-sm" id="btn-clear-all" title="Vaciar base de datos local">
-            Limpiar Todo
-          </button>
-        </div>
-      </div>
+                <select id="filter-sort" class="toolbar-select">
+                  <option value="score_desc">Orden: Mayor oportunidad</option>
+                  <option value="followup_due">Orden: Seguimientos vencidos</option>
+                  <option value="last_contact_asc">Orden: Contacto más antiguo</option>
+                  <option value="last_contact_desc">Orden: Contacto más reciente</option>
+                  <option value="audit_change">Orden: Cambios recientes</option>
+                  <option value="reviews_desc">Orden: Más reseñas</option>
+                  <option value="recent">Orden: Agregados recientemente</option>
+                </select>
+              </div>
 
-      <div class="table-responsive">
-        <table class="leads-table">
-          <colgroup>
-            <col class="col-score" />
-            <col class="col-biz" />
-            <col class="col-diag" />
-            <col class="col-contact" />
-            <col class="col-crm" />
-            <col class="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Score</th>
-              <th>Negocio &amp; Reputación</th>
-              <th>Diagnóstico &amp; Plan</th>
-              <th>Contacto</th>
-              <th>Estado CRM</th>
-              <th style="text-align:right;">Acciones</th>
-            </tr>
-          </thead>
-          <tbody id="leads-tbody">
-            <tr>
-              <td colspan="6" class="empty-state">
-                No hay prospectos cargados aún. Lanza tu primera búsqueda arriba para empezar a detectar oportunidades.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+              <div class="toolbar-right">
+                <span class="results-counter" id="results-counter">Mostrando 0 prospectos</span>
+                <button type="button" class="btn btn-ghost-danger btn-sm hidden" id="btn-clear-all" title="Vaciar base de datos">
+                  Vaciar base
+                </button>
+              </div>
+            </div>
+
+            <!-- FILTROS RÁPIDOS POR OPORTUNIDAD -->
+            <div class="quick-filters-bar" aria-label="Filtros rápidos por oportunidad">
+              <button type="button" class="filter-pill active" data-filter="ALL">
+                <span>Todos</span>
+                <span class="pill-count" id="pill-count-all">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="DUE_FOLLOWUP">
+                <span>⏰ Hoy</span>
+                <span class="pill-count" id="pill-count-due">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="NO_WEBSITE">
+                <span>🔴 Sin web</span>
+                <span class="pill-count" id="pill-count-noweb">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="SOCIAL_ONLY">
+                <span>🟠 Solo redes</span>
+                <span class="pill-count" id="pill-count-social">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="BROKEN_OR_INSECURE">
+                <span>🚨 Web caída / Sin SSL</span>
+                <span class="pill-count" id="pill-count-broken">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="GENERIC_EMAIL">
+                <span>🟡 Usan @gmail</span>
+                <span class="pill-count" id="pill-count-gmail">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="WHATSAPP_MOBILE">
+                <span>🟢 WhatsApp</span>
+                <span class="pill-count" id="pill-count-whatsapp">0</span>
+              </button>
+              <button type="button" class="filter-pill" data-filter="AUDIT_CHANGED">
+                <span>🔔 Con cambios</span>
+                <span class="pill-count" id="pill-count-changes">0</span>
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="leads-table">
+                <colgroup>
+                  <col class="col-score" />
+                  <col class="col-biz" />
+                  <col class="col-diag" />
+                  <col class="col-contact" />
+                  <col class="col-crm" />
+                  <col class="col-actions" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Score</th>
+                    <th>Negocio &amp; Ubicación</th>
+                    <th>Oportunidad &amp; Plan</th>
+                    <th>Contacto</th>
+                    <th>Seguimiento CRM</th>
+                    <th style="text-align:right;">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="leads-tbody">
+                  <tr>
+                    <td colspan="6" class="empty-state">
+                      No hay prospectos cargados aún. Ve a <strong>Buscar clientes</strong> para descubrir negocios nuevos.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ══ VISTA 2: BUSCAR NUEVOS CLIENTES ══ -->
+        <section id="view-search" class="view-section hidden">
+          <div class="search-view-grid">
+            <section class="search-panel card" id="scrape-panel">
+              <div class="search-panel-header">
+                <div>
+                  <span class="section-step-tag">Paso 1 · Selecciona o escribe un sector</span>
+                  <h2>Buscar nuevos clientes en Google Maps</h2>
+                  <p>El sistema busca negocios reales, revisa si tienen página web, si su certificado es seguro y prepara el mensaje ideal para WhatsApp.</p>
+                </div>
+                <div class="niche-presets">
+                  <span class="preset-label">Rubros rápidos:</span>
+                  <button type="button" class="preset-chip" data-query="Clínicas Odontológicas" data-location="Chapinero, Bogotá">🦷 Odontólogos</button>
+                  <button type="button" class="preset-chip" data-query="Firmas de Abogados" data-location="Bogotá">⚖️ Abogados</button>
+                  <button type="button" class="preset-chip" data-query="Contadores y Asesoría Contable" data-location="Bogotá">📊 Contadores</button>
+                  <button type="button" class="preset-chip" data-query="Consultorios Médicos" data-location="Usaquén, Bogotá">🏥 Consultorios</button>
+                  <button type="button" class="preset-chip" data-query="Ferreterías y Materiales" data-location="Bogotá">🏗️ Ferreterías</button>
+                  <button type="button" class="preset-chip" data-query="Inmobiliarias" data-location="Medellín">🏢 Inmobiliarias</button>
+                  <button type="button" class="preset-chip" data-query="Talleres Automotrices" data-location="Bogotá">🔧 Talleres</button>
+                  <button type="button" class="preset-chip" data-query="Empresas de Seguridad y Salud en el Trabajo SST" data-location="Bogotá">🛡️ Empresas SST</button>
+                </div>
+              </div>
+
+              <form id="scrape-form" class="search-form-clean">
+                <div class="search-form-row">
+                  <div class="form-field">
+                    <label for="input-query">¿Qué tipo de negocio buscas?</label>
+                    <input type="text" id="input-query" value="Clínicas Odontológicas" placeholder="Ej. Odontólogos, Abogados, Ferreterías..." required />
+                  </div>
+
+                  <div class="form-field">
+                    <label for="input-location">Ciudad o barrio</label>
+                    <input type="text" id="input-location" value="Chapinero, Bogotá" placeholder="Ej. Chapinero Bogotá, Medellín, Cali..." required />
+                  </div>
+
+                  <div class="form-field">
+                    <label for="input-limit">Cantidad de negocios</label>
+                    <select id="input-limit">
+                      <option value="5">5 (Prueba rápida)</option>
+                      <option value="10">10 prospectos</option>
+                      <option value="15" selected>15 prospectos</option>
+                      <option value="20">20 prospectos</option>
+                      <option value="30">30 prospectos</option>
+                      <option value="50">50 prospectos</option>
+                      <option value="100">100 prospectos</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="search-form-bottom">
+                  <div class="form-options">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="input-audit" checked />
+                      <span>Revisar también sitio web, certificado SSL, correos y WhatsApp</span>
+                    </label>
+                    <label class="checkbox-label" id="option-headless-wrap">
+                      <input type="checkbox" id="input-headless" checked />
+                      <span>Ejecutar en segundo plano</span>
+                    </label>
+                  </div>
+
+                  <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-lg" id="btn-start-scrape">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                      <span>Iniciar búsqueda</span>
+                    </button>
+                    <button type="button" class="btn btn-danger btn-lg hidden" id="btn-stop-scrape">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="6" y="6" width="12" height="12"/></svg>
+                      <span>Detener búsqueda</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <!-- PROGRESO AMIGABLE + DETALLE OPCIONAL -->
+              <div class="progress-card" id="live-console">
+                <div class="progress-card-top">
+                  <div>
+                    <div class="progress-card-label" id="console-progress-label">Listo para buscar nuevos clientes</div>
+                    <div class="progress-card-hint">Solo puede ejecutarse una búsqueda a la vez para mantener el servidor rápido para todo el equipo.</div>
+                  </div>
+                  <button type="button" class="btn btn-light-outline btn-sm" id="btn-toggle-console">Ver detalle técnico</button>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="scrape-progress-bar" style="width: 0%"></div>
+                </div>
+                <div class="console-body hidden" id="console-logs">
+                  <div class="log-entry info">Sistema listo. Al iniciar una búsqueda verás aquí cada negocio analizado en tiempo real.</div>
+                </div>
+              </div>
+            </section>
+
+            <aside class="card side-helper-card">
+              <span class="section-step-tag">Alternativa rápida</span>
+              <h3>¿Ya tienes un cliente específico?</h3>
+              <p>Si alguien te pasó el nombre o la página web de una empresa puntual, audítala aquí en segundos sin buscar en todo el mapa.</p>
+              <button type="button" class="btn btn-primary" id="btn-search-single-card">
+                🔎 Auditar 1 negocio ahora
+              </button>
+
+              <div class="helper-checklist">
+                <div class="helper-check-item">✅ Detecta si no tiene web o solo usa Instagram</div>
+                <div class="helper-check-item">✅ Verifica certificado SSL y correos corporativos</div>
+                <div class="helper-check-item">✅ Genera el mensaje listo para enviar por WhatsApp</div>
+                <div class="helper-check-item">✅ Evita duplicar negocios que ya están en el CRM</div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ══ VISTA 3: EQUIPO Y ACTIVIDAD (SOLO ADMIN) ══ -->
+        <section id="view-admin" class="view-section hidden">
+          <div class="card admin-view-card">
+            <div class="admin-tabs">
+              <button type="button" class="admin-tab active" data-admin-tab="users">👥 Perfiles del equipo</button>
+              <button type="button" class="admin-tab" data-admin-tab="logs">🧾 Bitácora de cambios</button>
+            </div>
+
+            <!-- TAB 1: USUARIOS -->
+            <div id="admin-tab-users">
+              <form id="create-user-form" class="admin-user-form">
+                <div class="form-field">
+                  <label for="new-user-fullname">Nombre completo *</label>
+                  <input type="text" id="new-user-fullname" placeholder="Ej. Laura Gómez" required />
+                </div>
+                <div class="form-field">
+                  <label for="new-user-username">Usuario *</label>
+                  <input type="text" id="new-user-username" placeholder="Ej. laura" required />
+                </div>
+                <div class="form-field">
+                  <label for="new-user-password">Contraseña inicial *</label>
+                  <input type="password" id="new-user-password" placeholder="Mín. 6 caracteres" minlength="6" required />
+                </div>
+                <div class="form-field">
+                  <label for="new-user-role">Rol de acceso</label>
+                  <select id="new-user-role">
+                    <option value="operador">Operador (CRM + máx. 20 búsquedas + Exportar)</option>
+                    <option value="visor">Visor (Solo lectura)</option>
+                    <option value="admin">Administrador (Control total)</option>
+                  </select>
+                </div>
+                <div class="form-field admin-form-submit">
+                  <button type="submit" class="btn btn-primary" id="btn-create-user">+ Crear perfil</button>
+                </div>
+              </form>
+
+              <div class="table-responsive" style="margin-top:1rem;">
+                <table class="admin-table admin-users-table">
+                  <thead>
+                    <tr>
+                      <th>Nombre</th>
+                      <th>Usuario</th>
+                      <th>Rol</th>
+                      <th>Estado</th>
+                      <th>Último acceso</th>
+                      <th style="text-align:right;">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-users-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- TAB 2: BITÁCORA DE AUDITORÍA -->
+            <div id="admin-tab-logs" class="hidden">
+              <div class="audit-filters-bar">
+                <select id="audit-filter-user" class="toolbar-select">
+                  <option value="">Todos los usuarios</option>
+                </select>
+                <select id="audit-filter-action" class="toolbar-select">
+                  <option value="">Todas las acciones</option>
+                  <option value="LEAD_UPDATE_CRM">Cambios CRM</option>
+                  <option value="LEAD_CONTACT_RECORDED">Contactos WhatsApp / Email</option>
+                  <option value="LEAD_EDIT_INFO">Edición datos negocio</option>
+                  <option value="LEAD_CREATE">Prospecto creado</option>
+                  <option value="LEAD_REAUDIT">Re-auditoría web</option>
+                  <option value="LEAD_DELETE">Eliminación prospecto</option>
+                  <option value="SCRAPE_START">Búsqueda Maps iniciada</option>
+                  <option value="EXPORT_XLSX">Exportación Excel</option>
+                  <option value="EXPORT_CSV">Exportación CSV</option>
+                  <option value="LOGIN">Inicios de sesión</option>
+                  <option value="USER_CREATE">Creación de perfiles</option>
+                  <option value="USER_UPDATE">Edición de perfiles</option>
+                  <option value="HISTORY_BACKFILL">Asignación histórica</option>
+                </select>
+                <input type="text" id="audit-filter-search" class="audit-search-input" placeholder="Buscar negocio, usuario o detalle..." />
+                <button type="button" class="btn btn-light-outline btn-sm" id="btn-refresh-audit-logs">🔄 Actualizar</button>
+              </div>
+
+              <div class="table-responsive" style="margin-top:0.85rem; max-height:540px; overflow-y:auto;">
+                <table class="admin-table admin-audit-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha / Hora</th>
+                      <th>Usuario</th>
+                      <th>Acción</th>
+                      <th>Negocio / Objetivo</th>
+                      <th>Detalle del cambio</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-audit-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <!-- ══ MODAL DE DIAGNÓSTICO PROFUNDO, FICHA COMPLETA Y PITCH DE WHATSAPP / EMAIL ══ -->
   <div class="modal-backdrop hidden" id="pitch-modal">
@@ -360,10 +519,8 @@
       </div>
 
       <div class="modal-body" id="modal-pitch-body">
-        <!-- Ficha Completa y Accesos Directos -->
         <div class="lead-info-card" id="modal-lead-info-card"></div>
 
-        <!-- Panel Colapsable para Editar Datos del Negocio -->
         <div class="edit-lead-panel hidden" id="modal-edit-lead-panel">
           <div class="edit-lead-header">
             <span>✏️ Editar información del negocio</span>
@@ -400,20 +557,17 @@
             </div>
           </div>
           <div class="edit-lead-actions">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-edit-lead">Cancelar</button>
+            <button type="button" class="btn btn-light-outline btn-sm" id="btn-cancel-edit-lead">Cancelar</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-save-business-data">💾 Guardar datos</button>
           </div>
         </div>
 
-        <!-- Resumen Técnico de la Auditoría -->
         <div class="audit-summary-grid" id="modal-audit-grid"></div>
         <div class="modal-pain-tags" id="modal-pain-tags"></div>
         <div class="audit-history-box hidden" id="modal-audit-history"></div>
         <div class="audit-history-box hidden" id="modal-lead-activity"></div>
 
-        <!-- Sección de Pitch y Recordatorio (2 contactos) -->
         <div class="modal-pitch-section" id="modal-pitch-section">
-          <!-- Selector de Flujo (2 contactos: Inicial + Recordatorio 72h hábiles) -->
           <div class="pitch-tabs">
             <button type="button" class="pitch-tab active" data-stage="1">
               1️⃣ Contacto 1 (Inicial)
@@ -423,7 +577,6 @@
             </button>
           </div>
 
-          <!-- Respuestas Rápidas si el cliente ya contestó -->
           <div class="quick-replies-bar">
             <span class="quick-replies-label">💬 Si te contestan:</span>
             <button type="button" class="reply-chip" data-reply="gracias">Gracias / ¿Arreglan?</button>
@@ -449,7 +602,7 @@
                 <button type="button" class="chip-btn" data-biz-days="5">+5d hábiles</button>
                 <button type="button" class="chip-btn chip-clear" data-biz-days="0">Quitar</button>
               </div>
-              <a href="#" target="_blank" class="btn btn-outline btn-sm" id="btn-gcal-reminder" title="Crear recordatorio en Google Calendar para tu celular">
+              <a href="#" target="_blank" class="btn btn-light-outline btn-sm" id="btn-gcal-reminder" title="Crear recordatorio en Google Calendar para tu celular">
                 📅 Google Calendar
               </a>
             </div>
@@ -478,13 +631,13 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline" id="btn-copy-pitch">
+        <button type="button" class="btn btn-light-outline" id="btn-copy-pitch">
           📋 Copiar
         </button>
-        <a href="#" class="btn btn-outline hidden" id="btn-send-email-modal" title="Abrir cliente de correo con este mensaje">
+        <a href="#" class="btn btn-light-outline hidden" id="btn-send-email-modal" title="Abrir cliente de correo con este mensaje">
           ✉️ Correo
         </a>
-        <button type="button" class="btn btn-outline" id="btn-save-lead-modal">
+        <button type="button" class="btn btn-light-outline" id="btn-save-lead-modal">
           💾 Guardar
         </button>
         <a href="#" target="_blank" class="btn btn-whatsapp" id="btn-send-whatsapp-modal">
@@ -506,136 +659,29 @@
       </div>
       <form id="single-audit-form" class="modal-body">
         <div class="form-field">
-          <label>Nombre del Negocio *</label>
+          <label for="single-name">Nombre del Negocio *</label>
           <input type="text" id="single-name" placeholder="Ej. Consultorio Dental Sonrisas" required />
         </div>
         <div class="form-field">
-          <label>Rubro / Sector</label>
+          <label for="single-category">Rubro / Sector</label>
           <input type="text" id="single-category" placeholder="Ej. Odontología" value="Servicios Profesionales" />
         </div>
         <div class="form-field">
-          <label>Ciudad</label>
+          <label for="single-city">Ciudad</label>
           <input type="text" id="single-city" value="Bogotá" />
         </div>
         <div class="form-field">
-          <label>Teléfono o WhatsApp (Opcional)</label>
+          <label for="single-phone">Teléfono o WhatsApp (Opcional)</label>
           <input type="text" id="single-phone" placeholder="Ej. 310 123 4567" />
         </div>
         <div class="form-field">
-          <label>Sitio Web o Instagram (Déjalo vacío si no tiene web)</label>
+          <label for="single-website">Sitio Web o Instagram (Déjalo vacío si no tiene web)</label>
           <input type="text" id="single-website" placeholder="Ej. https://miempresa.com o vacío" />
         </div>
         <div class="modal-footer" style="padding: 1rem 0 0; border: none;">
           <button type="submit" class="btn btn-primary" id="btn-submit-single-audit">Ejecutar Auditoría IVIA</button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- ══ MODAL ADMIN: PERFILES DE ACCESO Y BITÁCORA DE CAMBIOS ══ -->
-  <div class="modal-backdrop hidden" id="admin-modal">
-    <div class="modal-card modal-lg">
-      <div class="modal-header">
-        <div>
-          <span class="modal-kicker">Administración &amp; Auditoría</span>
-          <h3>Perfiles de Acceso y Registro de Cambios</h3>
-        </div>
-        <button type="button" class="modal-close" id="btn-close-admin-modal">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="admin-tabs">
-          <button type="button" class="admin-tab active" data-admin-tab="users">👥 Perfiles de Usuario</button>
-          <button type="button" class="admin-tab" data-admin-tab="logs">🧾 Bitácora de Actividad</button>
-        </div>
-
-        <!-- TAB 1: USUARIOS -->
-        <div id="admin-tab-users">
-          <form id="create-user-form" class="admin-user-form">
-            <div class="form-field">
-              <label for="new-user-fullname">Nombre completo *</label>
-              <input type="text" id="new-user-fullname" placeholder="Ej. Laura Gómez" required />
-            </div>
-            <div class="form-field">
-              <label for="new-user-username">Usuario *</label>
-              <input type="text" id="new-user-username" placeholder="Ej. laura" required />
-            </div>
-            <div class="form-field">
-              <label for="new-user-password">Contraseña inicial *</label>
-              <input type="password" id="new-user-password" placeholder="Mín. 6 caracteres" minlength="6" required />
-            </div>
-            <div class="form-field">
-              <label for="new-user-role">Rol</label>
-              <select id="new-user-role">
-                <option value="operador">Operador (CRM + máx. 20 búsquedas + Exportar)</option>
-                <option value="visor">Visor (Solo lectura)</option>
-                <option value="admin">Administrador (Control total)</option>
-              </select>
-            </div>
-            <div class="form-field admin-form-submit">
-              <button type="submit" class="btn btn-primary" id="btn-create-user">+ Crear Perfil</button>
-            </div>
-          </form>
-
-          <div class="table-responsive" style="margin-top:1rem;">
-            <table class="admin-table admin-users-table">
-              <thead>
-                <tr>
-                  <th>Nombre</th>
-                  <th>Usuario</th>
-                  <th>Rol</th>
-                  <th>Estado</th>
-                  <th>Último acceso</th>
-                  <th style="text-align:right;">Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="admin-users-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- TAB 2: BITÁCORA DE AUDITORÍA -->
-        <div id="admin-tab-logs" class="hidden">
-          <div class="audit-filters-bar">
-            <select id="audit-filter-user" class="toolbar-select">
-              <option value="">Todos los usuarios</option>
-            </select>
-            <select id="audit-filter-action" class="toolbar-select">
-              <option value="">Todas las acciones</option>
-              <option value="LEAD_UPDATE_CRM">Cambios CRM</option>
-              <option value="LEAD_CONTACT_RECORDED">Contactos WhatsApp / Email</option>
-              <option value="LEAD_EDIT_INFO">Edición datos negocio</option>
-              <option value="LEAD_CREATE">Prospecto creado</option>
-              <option value="LEAD_REAUDIT">Re-auditoría web</option>
-              <option value="LEAD_DELETE">Eliminación prospecto</option>
-              <option value="SCRAPE_START">Búsqueda Maps iniciada</option>
-              <option value="EXPORT_XLSX">Exportación Excel</option>
-              <option value="EXPORT_CSV">Exportación CSV</option>
-              <option value="LOGIN">Inicios de sesión</option>
-              <option value="USER_CREATE">Creación de perfiles</option>
-              <option value="USER_UPDATE">Edición de perfiles</option>
-              <option value="HISTORY_BACKFILL">Asignación histórica</option>
-            </select>
-            <input type="text" id="audit-filter-search" class="audit-search-input" placeholder="Buscar negocio, usuario o detalle..." />
-            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-audit-logs">🔄 Actualizar</button>
-          </div>
-
-          <div class="table-responsive" style="margin-top:0.85rem; max-height:420px; overflow-y:auto;">
-            <table class="admin-table admin-audit-table">
-              <thead>
-                <tr>
-                  <th>Fecha / Hora</th>
-                  <th>Usuario</th>
-                  <th>Acción</th>
-                  <th>Negocio / Objetivo</th>
-                  <th>Detalle del cambio</th>
-                </tr>
-              </thead>
-              <tbody id="admin-audit-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -668,11 +714,10 @@
       </form>
     </div>
   </div>
-  </div> <!-- /#app-shell -->
 
   <div class="toast-stack" id="toast-stack"></div>
 
-  <script src="/js/colombiaCalendar.js?v=2"></script>
-  <script src="/js/app.js?v=2"></script>
+  <script src="/js/colombiaCalendar.js?v=3"></script>
+  <script src="/js/app.js?v=3"></script>
 </body>
 </html>

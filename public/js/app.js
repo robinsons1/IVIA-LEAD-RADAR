@@ -31,15 +31,31 @@ const els = {
   loginPassword: document.getElementById('login-password'),
   loginError: document.getElementById('login-error'),
   btnLoginSubmit: document.getElementById('btn-login-submit'),
+  // Sidebar & Vistas
+  sidebar: document.getElementById('sidebar'),
+  sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+  btnMobileMenu: document.getElementById('btn-mobile-menu'),
+  viewTitle: document.getElementById('view-title'),
+  viewSubtitle: document.getElementById('view-subtitle'),
+  navLeads: document.getElementById('nav-leads'),
+  navSearch: document.getElementById('nav-search'),
+  navAdmin: document.getElementById('nav-admin'),
+  navDueBadge: document.getElementById('nav-due-badge'),
+  navSearchDot: document.getElementById('nav-search-dot'),
+  viewLeads: document.getElementById('view-leads'),
+  viewSearch: document.getElementById('view-search'),
+  viewAdmin: document.getElementById('view-admin'),
+  userAvatarInitials: document.getElementById('user-avatar-initials'),
   userSessionName: document.getElementById('user-session-name'),
   userSessionRole: document.getElementById('user-session-role'),
-  btnOpenAdmin: document.getElementById('btn-open-admin'),
   btnOpenPassword: document.getElementById('btn-open-password'),
   btnLogout: document.getElementById('btn-logout'),
   btnExportXlsx: document.getElementById('btn-export-xlsx'),
   btnExportCsv: document.getElementById('btn-export-csv'),
   scrapePanel: document.getElementById('scrape-panel'),
   optionHeadlessWrap: document.getElementById('option-headless-wrap'),
+  engineStatusPill: document.getElementById('engine-status-pill'),
+  btnSearchSingleCard: document.getElementById('btn-search-single-card'),
 
   scrapeForm: document.getElementById('scrape-form'),
   inputQuery: document.getElementById('input-query'),
@@ -61,20 +77,22 @@ const els = {
   filterCrm: document.getElementById('filter-crm'),
   filterSort: document.getElementById('filter-sort'),
   btnClearAll: document.getElementById('btn-clear-all'),
-  // Stats
+  // Stats & Filter Pills
   statTotal: document.getElementById('stat-total'),
   statDueFollowUp: document.getElementById('stat-due-followup'),
   badgeDueFollowUp: document.getElementById('badge-due-followup'),
   subDueFollowUp: document.getElementById('sub-due-followup'),
   kpiCardDue: document.getElementById('kpi-card-due'),
-  statNoWeb: document.getElementById('stat-no-website'),
-  statSocial: document.getElementById('stat-social-only'),
-  statBroken: document.getElementById('stat-broken'),
-  statGmail: document.getElementById('stat-generic-email'),
+  statPriorityHot: document.getElementById('stat-priority-hot'),
   statWhatsapp: document.getElementById('stat-whatsapp'),
-  kpiCardChanges: document.getElementById('kpi-card-changes'),
-  statAuditChanges: document.getElementById('stat-audit-changes'),
-  badgeAuditChanges: document.getElementById('badge-audit-changes'),
+  pillCountAll: document.getElementById('pill-count-all'),
+  pillCountDue: document.getElementById('pill-count-due'),
+  pillCountNoweb: document.getElementById('pill-count-noweb'),
+  pillCountSocial: document.getElementById('pill-count-social'),
+  pillCountBroken: document.getElementById('pill-count-broken'),
+  pillCountGmail: document.getElementById('pill-count-gmail'),
+  pillCountWhatsapp: document.getElementById('pill-count-whatsapp'),
+  pillCountChanges: document.getElementById('pill-count-changes'),
   // Modal Pitch / Detalle / Edición
   pitchModal: document.getElementById('pitch-modal'),
   modalPitchBody: document.getElementById('modal-pitch-body'),
@@ -118,9 +136,7 @@ const els = {
   btnOpenSingle: document.getElementById('btn-open-single-audit'),
   btnCloseSingle: document.getElementById('btn-close-single-modal'),
   singleForm: document.getElementById('single-audit-form'),
-  // Modal Admin
-  adminModal: document.getElementById('admin-modal'),
-  btnCloseAdminModal: document.getElementById('btn-close-admin-modal'),
+  // Vista Admin
   adminTabUsers: document.getElementById('admin-tab-users'),
   adminTabLogs: document.getElementById('admin-tab-logs'),
   createUserForm: document.getElementById('create-user-form'),
@@ -281,22 +297,33 @@ function updateJobStatusUI(job) {
       currentUser?.role === 'admin' ||
       (job.startedBy?.id && job.startedBy.id === currentUser?.id);
 
-    els.statusDot.classList.add('running');
-    els.statusText.textContent = `En uso (${ownerName}): ${job.processed || 0}/${job.foundCount || job.totalTarget}`;
-    els.btnStart.classList.add('hidden');
-    els.btnStart.disabled = true;
-    els.btnStop.classList.toggle('hidden', !canStop);
+    els.engineStatusPill?.classList.remove('hidden');
+    els.navSearchDot?.classList.remove('hidden');
+    els.statusDot?.classList.add('running');
+    if (els.statusText) {
+      els.statusText.textContent = `Buscando (${ownerName}): ${job.processed || 0}/${job.foundCount || job.totalTarget}`;
+    }
+    els.btnStart?.classList.add('hidden');
+    if (els.btnStart) els.btnStart.disabled = true;
+    els.btnStop?.classList.toggle('hidden', !canStop);
 
     const total = job.foundCount || job.totalTarget || 1;
     const pct = Math.min(100, Math.round(((job.processed || 0) / total) * 100));
-    els.progressBar.style.width = `${pct}%`;
-    els.consoleLabel.textContent = `🔒 Búsqueda activa por ${ownerName}: "${job.query} en ${job.location}" · Progreso: ${job.processed || 0}/${total} (${pct}%)`;
+    if (els.progressBar) els.progressBar.style.width = `${pct}%`;
+    if (els.consoleLabel) {
+      els.consoleLabel.textContent = `Buscando "${job.query} en ${job.location}" (${ownerName}) · ${job.processed || 0} de ${total} revisados (${pct}%)`;
+    }
   } else {
-    els.statusDot.classList.remove('running');
-    els.statusText.textContent = 'Motor Playwright Listo';
-    els.btnStart.classList.remove('hidden');
-    els.btnStart.disabled = false;
-    els.btnStop.classList.add('hidden');
+    els.engineStatusPill?.classList.add('hidden');
+    els.navSearchDot?.classList.add('hidden');
+    els.statusDot?.classList.remove('running');
+    if (els.statusText) els.statusText.textContent = 'Listo';
+    els.btnStart?.classList.remove('hidden');
+    if (els.btnStart) els.btnStart.disabled = false;
+    els.btnStop?.classList.add('hidden');
+    if (els.consoleLabel && (!els.progressBar || els.progressBar.style.width === '0%')) {
+      els.consoleLabel.textContent = 'Listo para buscar nuevos clientes';
+    }
   }
 }
 
@@ -304,22 +331,37 @@ function renderStats() {
   const today = getColombiaTodayStr();
   const todayIsBiz = isBusinessDay(today);
   const dueCount = allLeads.filter((l) => isLeadDueFollowUp(l, today)).length;
+  const noWebCount = allLeads.filter((l) => l.primaryOpportunity === 'NO_WEBSITE').length;
+  const socialCount = allLeads.filter((l) => l.primaryOpportunity === 'SOCIAL_ONLY').length;
+  const brokenCount = allLeads.filter((l) => isLeadBrokenOrInsecure(l)).length;
+  const gmailCount = allLeads.filter((l) => isLeadGenericEmailOnly(l)).length;
+  const whatsappCount = allLeads.filter((l) => l.isWhatsappMobile).length;
+  const changedCount = allLeads.filter((l) => Boolean(l.lastAuditChange)).length;
 
-  els.statTotal.textContent = allLeads.length;
-  els.statDueFollowUp.textContent = dueCount;
+  if (els.statTotal) els.statTotal.textContent = allLeads.length;
+  if (els.statDueFollowUp) els.statDueFollowUp.textContent = dueCount;
+  if (els.statPriorityHot) els.statPriorityHot.textContent = noWebCount;
+  if (els.statWhatsapp) els.statWhatsapp.textContent = whatsappCount;
 
-  if (!todayIsBiz) {
-    els.kpiCardDue.classList.remove('has-due');
-    els.badgeDueFollowUp.className = 'kpi-badge slate';
-    els.badgeDueFollowUp.textContent = 'Día no hábil';
-  } else if (dueCount > 0) {
-    els.kpiCardDue.classList.add('has-due');
-    els.badgeDueFollowUp.className = 'kpi-badge amber';
-    els.badgeDueFollowUp.textContent = 'Urgente';
-  } else {
-    els.kpiCardDue.classList.remove('has-due');
-    els.badgeDueFollowUp.className = 'kpi-badge emerald';
-    els.badgeDueFollowUp.textContent = 'Al día';
+  if (els.navDueBadge) {
+    els.navDueBadge.textContent = dueCount;
+    els.navDueBadge.classList.toggle('hidden', dueCount === 0);
+  }
+
+  if (els.kpiCardDue && els.badgeDueFollowUp) {
+    if (!todayIsBiz) {
+      els.kpiCardDue.classList.remove('has-due');
+      els.badgeDueFollowUp.className = 'kpi-badge slate';
+      els.badgeDueFollowUp.textContent = 'Día no hábil';
+    } else if (dueCount > 0) {
+      els.kpiCardDue.classList.add('has-due');
+      els.badgeDueFollowUp.className = 'kpi-badge amber';
+      els.badgeDueFollowUp.textContent = 'Pendientes';
+    } else {
+      els.kpiCardDue.classList.remove('has-due');
+      els.badgeDueFollowUp.className = 'kpi-badge emerald';
+      els.badgeDueFollowUp.textContent = 'Al día';
+    }
   }
 
   if (els.subDueFollowUp) {
@@ -337,37 +379,19 @@ function renderStats() {
     } else {
       const nextHoliday = getNextColombianHoliday(today);
       els.subDueFollowUp.textContent = nextHoliday
-        ? `72h hábiles (L-V sin festivos CO) · Próx. festivo: ${formatShortDateCO(nextHoliday.date)}`
-        : '72h hábiles (L-V sin festivos CO)';
+        ? `L-V hábiles CO · Próx. festivo: ${formatShortDateCO(nextHoliday.date)}`
+        : 'Recordatorios en días hábiles CO';
     }
   }
 
-  els.statNoWeb.textContent = allLeads.filter((l) => l.primaryOpportunity === 'NO_WEBSITE').length;
-  els.statSocial.textContent = allLeads.filter((l) => l.primaryOpportunity === 'SOCIAL_ONLY').length;
-  els.statBroken.textContent = allLeads.filter((l) => isLeadBrokenOrInsecure(l)).length;
-  els.statGmail.textContent = allLeads.filter((l) => isLeadGenericEmailOnly(l)).length;
-  els.statWhatsapp.textContent = allLeads.filter((l) => l.isWhatsappMobile).length;
-
-  const changedCount = allLeads.filter((l) => Boolean(l.lastAuditChange)).length;
-  const unreadChanges = allLeads.filter((l) => Boolean(l.hasUnreadAuditChange)).length;
-  if (els.statAuditChanges) {
-    els.statAuditChanges.textContent = changedCount;
-  }
-  if (els.kpiCardChanges && els.badgeAuditChanges) {
-    if (unreadChanges > 0) {
-      els.kpiCardChanges.classList.add('has-due');
-      els.badgeAuditChanges.className = 'kpi-badge amber';
-      els.badgeAuditChanges.textContent = `${unreadChanges} ${unreadChanges === 1 ? 'nuevo' : 'nuevos'}`;
-    } else if (changedCount > 0) {
-      els.kpiCardChanges.classList.remove('has-due');
-      els.badgeAuditChanges.className = 'kpi-badge blue';
-      els.badgeAuditChanges.textContent = 'Revisados';
-    } else {
-      els.kpiCardChanges.classList.remove('has-due');
-      els.badgeAuditChanges.className = 'kpi-badge slate';
-      els.badgeAuditChanges.textContent = 'Sin cambios';
-    }
-  }
+  if (els.pillCountAll) els.pillCountAll.textContent = allLeads.length;
+  if (els.pillCountDue) els.pillCountDue.textContent = dueCount;
+  if (els.pillCountNoweb) els.pillCountNoweb.textContent = noWebCount;
+  if (els.pillCountSocial) els.pillCountSocial.textContent = socialCount;
+  if (els.pillCountBroken) els.pillCountBroken.textContent = brokenCount;
+  if (els.pillCountGmail) els.pillCountGmail.textContent = gmailCount;
+  if (els.pillCountWhatsapp) els.pillCountWhatsapp.textContent = whatsappCount;
+  if (els.pillCountChanges) els.pillCountChanges.textContent = changedCount;
 }
 
 function getFilteredLeads() {
@@ -1262,12 +1286,20 @@ document.querySelectorAll('.preset-chip').forEach((btn) => {
   });
 });
 
-document.querySelectorAll('.kpi-card').forEach((card) => {
-  card.addEventListener('click', () => {
-    document.querySelectorAll('.kpi-card').forEach((c) => c.classList.remove('active'));
-    card.classList.add('active');
-    activeFilter = card.dataset.filter || 'ALL';
-    renderTable();
+function setActiveFilter(filterName) {
+  activeFilter = filterName || 'ALL';
+  document.querySelectorAll('.kpi-card').forEach((c) => {
+    c.classList.toggle('active', c.dataset.filter === activeFilter);
+  });
+  document.querySelectorAll('.filter-pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.filter === activeFilter);
+  });
+  renderTable();
+}
+
+document.querySelectorAll('.kpi-card, .filter-pill').forEach((el) => {
+  el.addEventListener('click', () => {
+    setActiveFilter(el.dataset.filter || 'ALL');
   });
 });
 
@@ -1316,8 +1348,9 @@ els.btnStop.addEventListener('click', async () => {
   }
 });
 
-els.btnToggleConsole.addEventListener('click', () => {
-  els.consoleLogs.classList.toggle('hidden');
+els.btnToggleConsole?.addEventListener('click', () => {
+  const isHidden = els.consoleLogs.classList.toggle('hidden');
+  els.btnToggleConsole.textContent = isHidden ? 'Ver detalle técnico' : 'Ocultar detalle técnico';
 });
 
 els.filterSearch.addEventListener('input', renderTable);
@@ -1660,7 +1693,11 @@ els.pitchModal.addEventListener('click', (e) => {
 });
 
 // Modal de Auditoría Individual
-els.btnOpenSingle.addEventListener('click', () => {
+els.btnOpenSingle?.addEventListener('click', () => {
+  els.singleModal.classList.remove('hidden');
+});
+
+els.btnSearchSingleCard?.addEventListener('click', () => {
   els.singleModal.classList.remove('hidden');
 });
 
@@ -1682,12 +1719,10 @@ document.addEventListener('keydown', (e) => {
     if (!els.singleModal.classList.contains('hidden')) {
       els.singleModal.classList.add('hidden');
     }
-    if (els.adminModal && !els.adminModal.classList.contains('hidden')) {
-      els.adminModal.classList.add('hidden');
-    }
     if (els.passwordModal && !els.passwordModal.classList.contains('hidden')) {
       els.passwordModal.classList.add('hidden');
     }
+    closeSidebar();
   }
 });
 
@@ -1855,25 +1890,102 @@ function applyScrapeLimitOptions(maxLimit) {
   if (preferred) els.inputLimit.value = String(preferred.value);
 }
 
+const VIEW_META = {
+  leads: {
+    title: 'Prospectos y Seguimiento',
+    subtitle: 'Filtra oportunidades, actualiza estados CRM y contacta por WhatsApp en 1 clic.'
+  },
+  search: {
+    title: 'Buscar nuevos clientes',
+    subtitle: 'Encuentra negocios en Google Maps y detecta oportunidades comerciales automáticamente.'
+  },
+  admin: {
+    title: 'Equipo y actividad',
+    subtitle: 'Crea perfiles para el equipo de Ingversia y revisa quién realizó cada cambio.'
+  }
+};
+
+function getInitials(fullName) {
+  const parts = String(fullName || 'U').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function getFriendlyRole(role) {
+  if (role === 'admin') return 'Administrador';
+  if (role === 'operador') return 'Comercial / Operador';
+  return 'Solo lectura';
+}
+
+function closeSidebar() {
+  els.sidebar?.classList.remove('open');
+  els.sidebarBackdrop?.classList.add('hidden');
+}
+
+function openSidebar() {
+  els.sidebar?.classList.add('open');
+  els.sidebarBackdrop?.classList.remove('hidden');
+}
+
+async function switchView(viewName) {
+  if (viewName === 'search' && !userLimits?.canScrape) viewName = 'leads';
+  if (viewName === 'admin' && !userLimits?.isAdmin) viewName = 'leads';
+
+  const views = {
+    leads: els.viewLeads,
+    search: els.viewSearch,
+    admin: els.viewAdmin
+  };
+  const navs = {
+    leads: els.navLeads,
+    search: els.navSearch,
+    admin: els.navAdmin
+  };
+
+  for (const [key, section] of Object.entries(views)) {
+    section?.classList.toggle('hidden', key !== viewName);
+  }
+  for (const [key, btn] of Object.entries(navs)) {
+    btn?.classList.toggle('active', key === viewName);
+  }
+
+  const meta = VIEW_META[viewName] || VIEW_META.leads;
+  if (els.viewTitle) els.viewTitle.textContent = meta.title;
+  if (els.viewSubtitle) els.viewSubtitle.textContent = meta.subtitle;
+
+  closeSidebar();
+
+  if (viewName === 'admin' && userLimits?.isAdmin) {
+    await loadAdminUsers();
+    await loadAuditLogs();
+  }
+}
+
 function applySessionUI() {
   if (!currentUser || !userLimits) return;
   els.loginScreen.classList.add('hidden');
   els.appShell.classList.remove('hidden');
 
-  els.userSessionName.textContent = `👤 ${currentUser.fullName}`;
-  els.userSessionRole.textContent = currentUser.role;
+  if (els.userAvatarInitials) {
+    els.userAvatarInitials.textContent = getInitials(currentUser.fullName || currentUser.username);
+  }
+  if (els.userSessionName) els.userSessionName.textContent = currentUser.fullName;
+  if (els.userSessionRole) els.userSessionRole.textContent = getFriendlyRole(currentUser.role);
 
-  els.btnOpenAdmin.classList.toggle('hidden', !userLimits.isAdmin);
-  els.btnClearAll.classList.toggle('hidden', !userLimits.canDelete);
-  els.scrapePanel.classList.toggle('hidden', !userLimits.canScrape);
-  els.btnOpenSingle.classList.toggle('hidden', !userLimits.canScrape);
-  els.btnExportXlsx.classList.toggle('hidden', !userLimits.canExport);
-  els.btnExportCsv.classList.toggle('hidden', !userLimits.canExport);
+  els.navAdmin?.classList.toggle('hidden', !userLimits.isAdmin);
+  els.navSearch?.classList.toggle('hidden', !userLimits.canScrape);
+  els.btnClearAll?.classList.toggle('hidden', !userLimits.canDelete);
+  els.scrapePanel?.classList.toggle('hidden', !userLimits.canScrape);
+  els.btnOpenSingle?.classList.toggle('hidden', !userLimits.canScrape);
+  els.btnExportXlsx?.classList.toggle('hidden', !userLimits.canExport);
+  els.btnExportCsv?.classList.toggle('hidden', !userLimits.canExport);
 
   if (els.optionHeadlessWrap) {
     els.optionHeadlessWrap.classList.toggle('hidden', Boolean(userLimits.forceHeadless));
   }
   applyScrapeLimitOptions(userLimits.maxScrapeResults);
+  switchView('leads');
 }
 
 async function bootstrapSession() {
@@ -2021,10 +2133,10 @@ async function loadAdminUsers() {
           </td>
           <td>${escapeHtml(formatDateTimeCO(u.lastLoginAt))}</td>
           <td style="text-align:right;white-space:nowrap;">
-            <button type="button" class="btn btn-outline btn-sm" data-admin-reset-pwd="${escapeHtml(u.id)}">🔑 Clave</button>
+            <button type="button" class="btn btn-light-outline btn-sm" data-admin-reset-pwd="${escapeHtml(u.id)}">🔑 Clave</button>
             ${
               !isSelf
-                ? `<button type="button" class="btn btn-outline btn-sm" data-admin-toggle="${escapeHtml(u.id)}" data-active="${
+                ? `<button type="button" class="btn btn-light-outline btn-sm" data-admin-toggle="${escapeHtml(u.id)}" data-active="${
                     u.isActive ? '1' : '0'
                   }">${u.isActive ? 'Desactivar' : 'Activar'}</button>`
                 : ''
@@ -2069,19 +2181,11 @@ async function loadAuditLogs() {
     .join('');
 }
 
-els.btnOpenAdmin?.addEventListener('click', async () => {
-  els.adminModal.classList.remove('hidden');
-  await loadAdminUsers();
-  await loadAuditLogs();
-});
-
-els.btnCloseAdminModal?.addEventListener('click', () => {
-  els.adminModal.classList.add('hidden');
-});
-
-els.adminModal?.addEventListener('click', (e) => {
-  if (e.target === els.adminModal) els.adminModal.classList.add('hidden');
-});
+els.navLeads?.addEventListener('click', () => switchView('leads'));
+els.navSearch?.addEventListener('click', () => switchView('search'));
+els.navAdmin?.addEventListener('click', () => switchView('admin'));
+els.btnMobileMenu?.addEventListener('click', openSidebar);
+els.sidebarBackdrop?.addEventListener('click', closeSidebar);
 
 document.querySelectorAll('.admin-tab').forEach((tab) => {
   tab.addEventListener('click', async () => {

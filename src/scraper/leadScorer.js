@@ -1,5 +1,7 @@
 const { normalizeColombianPhone } = require('../storage/db');
 
+const SCORER_VERSION = 'ivia-v2-core-sales';
+
 const UPPER_ACRONYMS = new Set([
   'IN',
   'HC',
@@ -228,14 +230,14 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
       `¿No lo han configurado todavía o prefieren manejarlo así?`;
   } else if (opp === 'SUBOPTIMAL_WEB') {
     const missingItems = [];
-    if (!audit?.hasWhatsappWidget) missingItems.push('botón directo a WhatsApp');
-    if (!audit?.hasMobileViewport) missingItems.push('adaptación a celular');
-    const detail = missingItems.length > 0 ? missingItems.join(' ni ') : 'contacto rápido por WhatsApp';
-    findingShort = `agregar ${detail} en su web`;
+    if (!audit?.hasMobileViewport) missingItems.push('adaptación para celular');
+    if (audit?.isSlow) missingItems.push('carga rápida');
+    const detail = missingItems.length > 0 ? missingItems.join(' y ') : 'optimización móvil';
+    findingShort = `mejorar la ${detail} en su web`;
     emailSubject = `Detalle rápido en la web de ${cleanName}`;
     stage1 =
       `Hola, ${greeting}. Estaba viendo la página de ${cleanName} (${domain}) desde Google Maps en ${zone}. ` +
-      `Se ve bien, pero noté que no tiene ${detail} visible para quienes entran desde el celular.\n\n` +
+      `Se ve bien, pero noté que en el celular le falta ${detail}.\n\n` +
       `¿Ustedes mismos administran la web o alguien externo les hace esos ajustes?`;
   } else {
     findingShort = 'automatizar citas o cotizaciones';
@@ -276,17 +278,18 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
       `No quería mandar publicidad larga sin preguntar: nosotros montamos y administramos páginas web y correos corporativos para negocios locales sin cobrar anticipos ` +
       `(primero ves tu sitio en línea y solo pagas si lo apruebas). ¿Te interesaría ver una propuesta rápida para ${cleanName}?`,
     precio:
-      `Para darte el número claro de una vez: manejamos planes llave en mano sin cobro de creación ni anticipos ` +
-      `(incluye diseño, dominio .com, hosting, SSL, botón de WhatsApp y soporte mensual).\n` +
-      `- Plan Básico: $89.000/mes (sitio web profesional optimizado para celular).\n` +
-      `- Plan Estándar: $149.000/mes (web más completa + correos corporativos @tunegocio.com).\n` +
-      `- En Plan Anual quedan 2 meses gratis ($890.000 o $1.490.000/año).\n\n` +
-      `Lo mejor es que no pagas nada al inicio: la montamos en 7 días, la revisas en vivo y solo pagas si la apruebas. ¿Necesitarían también correos corporativos o solo la página?`,
+      `Para darte el número claro de una vez: manejamos planes llave en mano sin permanencia ni anticipos ` +
+      `(incluye diseño, dominio, hosting NVMe, SSL, copias de seguridad y soporte).\n` +
+      `- Plan Básico: $89.000/mes ($890.000/año) — sitio One-Page + 1 correo corporativo.\n` +
+      `- Plan Pro Empresa: $149.000/mes ($1.490.000/año) — sitio multi-página + 3 correos corporativos + 2 cambios/mes.\n` +
+      `- Tienda Online: $189.000/mes ($1.890.000/año) — Nequi, PSE y tarjetas con 0% comisiones.\n` +
+      `- En Plan Anual quedan 2 meses gratis y setup $0.\n\n` +
+      `Lo mejor es que no pagas nada al inicio: la montamos en ~7 a 8 días hábiles, la pruebas en vivo y solo pagas si la apruebas. ¿Necesitarían también correos corporativos o solo la página?`,
     info:
-      `Claro que sí, en resumen te entregamos en 7 días:\n` +
-      `• Página web rápida adaptada a celular con botón directo a WhatsApp\n` +
-      `• Dominio propio (.com) y certificado de seguridad SSL\n` +
-      `• Correos corporativos (@tunegocio.com) y soporte mensual incluido\n` +
+      `Claro que sí, en resumen te entregamos en ~7 a 8 días hábiles:\n` +
+      `• Página web rápida adaptada a celular con botón directo a WhatsApp y Google Maps\n` +
+      `• Dominio propio (.com / .co) y certificado de seguridad SSL\n` +
+      `• Correos corporativos (@tunegocio.com) sin spam (compatibles con Outlook, Gmail o celular)\n` +
       `• Cero anticipos: solo pagas cuando ves el sitio funcionando y lo apruebas (desde $89.000/mes).\n\n` +
       `Puedes ver nuestro trabajo en https://ivia.ingversia.com. Si quieres, esta semana te armo un borrador visual para ${cleanName} sin compromiso. ¿Te parece?`,
     noAhora:
@@ -338,42 +341,42 @@ function scoreAndBuildPitch(rawLead, audit) {
   let primaryLabel = 'Automatización / Sistemas a Medida';
   let recommendedPlan = 'Sistemas a la Medida / Automatización IVIA';
 
-  // 1. Evaluar Dolor Digital Principal (BROKEN_WEB antes que FREE_BUILDER si está caída)
+  // 1. Evaluar Dolor Digital Principal (Máxima prioridad: Sin web y Sin correo corporativo)
   if (!audit || audit.urlType === 'NO_WEBSITE') {
-    score += 48;
+    score += 58;
     primaryOpportunity = 'NO_WEBSITE';
     primaryLabel = 'Sin Página Web';
-    recommendedPlan = 'Plan Básico ($89.000/mes) o Estándar ($149.000/mes)';
+    recommendedPlan = 'Plan Básico ($89.000/mes) o Pro Empresa ($149.000/mes)';
     painTags.push('Sin Sitio Web');
     painTags.push('Sin Dominio Propio');
-    opportunities.push('Crear sitio web profesional + dominio .com + correo corporativo');
+    opportunities.push('Crear sitio web profesional + dominio propio + correo corporativo');
   } else if (audit.urlType === 'SOCIAL_ONLY') {
-    score += 42;
+    score += 50;
     primaryOpportunity = 'SOCIAL_ONLY';
     primaryLabel = `Solo Redes (${audit.hostname})`;
-    recommendedPlan = 'Plan Estándar ($149.000/mes) · Web + Dominio + 3 Correos';
+    recommendedPlan = 'Plan Pro Empresa ($149.000/mes) · Web + Dominio + 3 Correos';
     painTags.push(`Solo usa ${audit.hostname}`);
     painTags.push('Sin Dominio Corporativo');
     opportunities.push('Pasar de depender solo de redes sociales a tener portal oficial en Google');
   } else if (audit.urlType !== 'INVALID_URL' && !audit.reachable) {
-    score += 50;
+    score += 52;
     primaryOpportunity = 'BROKEN_WEB';
     primaryLabel = 'Sitio Web Caído / Error';
-    recommendedPlan = 'Rescate Web Urgente — Plan Estándar ($149.000/mes)';
+    recommendedPlan = 'Rescate Web Urgente — Plan Pro Empresa ($149.000/mes)';
     painTags.push(`Web Caída (${audit.error || 'Error'})`);
     if (audit.urlType === 'FREE_BUILDER') {
       painTags.push('Subdominio Gratuito Caído');
     }
     opportunities.push('Su enlace en Google Maps está roto o vencido: pérdida directa de clientes');
   } else if (audit.urlType === 'FREE_BUILDER') {
-    score += 38;
+    score += 42;
     primaryOpportunity = 'FREE_BUILDER';
     primaryLabel = `Web Gratuita (${audit.hostname})`;
-    recommendedPlan = 'Plan Básico ($89.000/mes) o Estándar ($149.000/mes)';
+    recommendedPlan = 'Plan Básico ($89.000/mes) o Pro Empresa ($149.000/mes)';
     painTags.push('Dominio Gratuito');
     opportunities.push('Migrar de plataforma gratuita a dominio corporativo propio con SSL');
   } else {
-    // Tiene dominio propio y carga: revisamos vulnerabilidades y brechas
+    // Tiene dominio propio y carga: revisamos SSL y falta de correo corporativo
     if (audit.softErrorWarning) {
       painTags.push('Error HTTP 500 interno (SEO)');
       opportunities.push('Corregir código HTTP 500 interno que afecta el SEO en Google aunque la página sí carga');
@@ -383,7 +386,7 @@ function scoreAndBuildPitch(rawLead, audit) {
       score += 36;
       primaryOpportunity = 'NO_SSL';
       primaryLabel = 'Sitio Inseguro (Sin SSL)';
-      recommendedPlan = 'Plan Estándar ($149.000/mes) con Blindaje SSL Cloudflare';
+      recommendedPlan = 'Plan Pro Empresa ($149.000/mes) con Blindaje SSL Cloudflare';
       painTags.push('Sin Certificado SSL (No Seguro)');
       opportunities.push('El navegador alerta "Sitio No Seguro" a sus visitantes');
     }
@@ -393,53 +396,47 @@ function scoreAndBuildPitch(rawLead, audit) {
 
     if (hasGenericEmail && !hasCorporateEmail) {
       if (!audit.hasMxRecords) {
-        score += 24;
+        score += 48;
         if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
           primaryOpportunity = 'GENERIC_EMAIL';
-          primaryLabel = 'Usa Correo @gmail/@hotmail';
-          recommendedPlan = 'Correo Corporativo Blindado + Administración Web';
+          primaryLabel = 'Sin Correo Corporativo (Usa @gmail)';
+          recommendedPlan = 'Correo Corporativo Oficial + Plan Pro Empresa ($149.000/mes)';
         }
         painTags.push(`Solo usa ${audit.genericEmails[0]}`);
       } else {
-        score += 12;
+        score += 40;
         if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
           primaryOpportunity = 'GENERIC_EMAIL';
-          primaryLabel = 'Publica Correo Genérico';
-          recommendedPlan = 'Correo Corporativo Blindado + Administración Web';
+          primaryLabel = 'Usa Correo Genérico (@gmail)';
+          recommendedPlan = 'Correo Corporativo Oficial + Administración Web';
         }
         painTags.push(`Publica ${audit.genericEmails[0]}`);
       }
       opportunities.push('Reemplazar correo genérico por buzones corporativos (@suempresa.com)');
-    } else if (!hasGenericEmail && !audit.hasMxRecords) {
-      score += 14;
-      painTags.push('Sin Servidor de Correo (MX)');
+    } else if (!hasGenericEmail && !hasCorporateEmail && !audit.hasMxRecords) {
+      score += 44;
+      if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
+        primaryOpportunity = 'GENERIC_EMAIL';
+        primaryLabel = 'Sin Correo Corporativo (Sin MX)';
+        recommendedPlan = 'Correo Corporativo Oficial (@suempresa.com)';
+      }
+      painTags.push('Sin Correo Corporativo (MX)');
       opportunities.push('Configurar buzones de correo empresarial con SPF/DKIM');
     }
 
-    if (!audit.hasWhatsappWidget) {
-      score += 15;
-      if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
-        primaryOpportunity = 'SUBOPTIMAL_WEB';
-        primaryLabel = 'Web sin Botón WhatsApp';
-        recommendedPlan = 'Rediseño Orientado a Conversión — Plan Estándar ($149.000/mes)';
-      }
-      painTags.push('Sin Botón de WhatsApp en Web');
-      opportunities.push('Integrar embudo de contacto rápido por WhatsApp');
-    }
-
     if (!audit.hasMobileViewport) {
-      score += 15;
+      score += 12;
       if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
         primaryOpportunity = 'SUBOPTIMAL_WEB';
         primaryLabel = 'No Adaptable a Celular';
-        recommendedPlan = 'Modernización Móvil — Plan Estándar ($149.000/mes)';
+        recommendedPlan = 'Modernización Móvil — Plan Pro Empresa ($149.000/mes)';
       }
       painTags.push('Diseño No Móvil');
       opportunities.push('Optimizar experiencia para celulares');
     }
 
     if (audit.isSlow) {
-      score += 10;
+      score += 8;
       painTags.push(`Carga Lenta (${(audit.loadTimeMs / 1000).toFixed(1)}s)`);
       opportunities.push('Acelerar carga en servidores NVMe con Cloudflare');
     }
@@ -485,6 +482,13 @@ function scoreAndBuildPitch(rawLead, audit) {
 
   score = Math.max(5, Math.min(99, Math.round(score)));
 
+  // Si ya tiene página web con SSL y correo corporativo activo, mantener puntaje bajo
+  if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
+    score = Math.min(score, 42);
+  } else if (primaryOpportunity === 'SUBOPTIMAL_WEB') {
+    score = Math.min(score, !audit?.hasMobileViewport ? 48 : 42);
+  }
+
   let priority = 'BAJA';
   if (score >= 70) priority = 'ALTA';
   else if (score >= 45) priority = 'MEDIA';
@@ -501,6 +505,7 @@ function scoreAndBuildPitch(rawLead, audit) {
     : '';
 
   return {
+    scorerVersion: SCORER_VERSION,
     cleanName,
     score,
     priority,
@@ -519,6 +524,7 @@ function scoreAndBuildPitch(rawLead, audit) {
 }
 
 module.exports = {
+  SCORER_VERSION,
   scoreAndBuildPitch,
   cleanBusinessName,
   cleanZone,

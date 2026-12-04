@@ -18,7 +18,14 @@ const {
   listAuditLogs,
   createWalSnapshot
 } = require('./storage/db');
-const { getDb, backfillUnassignedHistoryToAdmin } = require('./storage/sqlite');
+const {
+  getDb,
+  backfillUnassignedHistoryToAdmin,
+  listTemplatesForUser,
+  createTemplate,
+  updateTemplate,
+  deleteTemplate
+} = require('./storage/sqlite');
 const {
   getClientIp,
   getUserLimits,
@@ -715,6 +722,41 @@ app.get('/api/export/csv', requireRole('admin', 'operador'), (req, res) => {
   } catch (err) {
     console.error('[EXPORT-CSV] Error:', err.message);
     res.status(500).json({ error: 'Error interno al exportar CSV.' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MENSAJES PERSONALIZADOS POR USUARIO ("MIS MENSAJES")
+// ══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/templates', requireAuth, (req, res) => {
+  res.json({ ok: true, templates: listTemplatesForUser(req.user.id) });
+});
+
+app.post('/api/templates', requireRole('admin', 'operador'), (req, res) => {
+  try {
+    const tpl = createTemplate(req.body || {}, req.user, getClientIp(req));
+    res.status(201).json({ ok: true, template: tpl });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/templates/:id', requireRole('admin', 'operador'), (req, res) => {
+  try {
+    const tpl = updateTemplate(req.params.id, req.body || {}, req.user, getClientIp(req));
+    res.json({ ok: true, template: tpl });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/templates/:id', requireRole('admin', 'operador'), (req, res) => {
+  try {
+    deleteTemplate(req.params.id, req.user, getClientIp(req));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
   }
 });
 

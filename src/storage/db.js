@@ -826,12 +826,15 @@ function rescoreAndMigrateLeads(options = {}) {
   const leads = loadLeads();
   if (leads.length === 0) return { total: 0, migrated: 0, leads };
 
+  const { SCORER_VERSION, scoreAndBuildPitch } = require('../scraper/leadScorer');
+
   if (options.onlyIfNeeded) {
     const needsMigration = leads.some(
       (l) =>
         !l.cleanName ||
         typeof l.followUpCount !== 'number' ||
         l.followUpRuleVersion !== FOLLOWUP_RULE_VERSION ||
+        l.scorerVersion !== SCORER_VERSION ||
         !l.pitches?.cadence ||
         !l.pitches?.replies
     );
@@ -840,7 +843,6 @@ function rescoreAndMigrateLeads(options = {}) {
     }
   }
 
-  const { scoreAndBuildPitch } = require('../scraper/leadScorer');
   const { FREE_BUILDER_DOMAINS } = require('../scraper/websiteAuditor');
 
   const updatedLeads = leads.map((lead) => {

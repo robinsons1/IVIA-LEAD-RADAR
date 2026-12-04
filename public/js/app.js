@@ -21,6 +21,7 @@ let currentUser = null;
 let userLimits = null;
 let sseSource = null;
 let adminUsersCache = [];
+let myTemplates = [];
 
 const els = {
   // Login & Sesión
@@ -39,11 +40,15 @@ const els = {
   viewSubtitle: document.getElementById('view-subtitle'),
   navLeads: document.getElementById('nav-leads'),
   navSearch: document.getElementById('nav-search'),
+  navTemplates: document.getElementById('nav-templates'),
+  navHelp: document.getElementById('nav-help'),
   navAdmin: document.getElementById('nav-admin'),
   navDueBadge: document.getElementById('nav-due-badge'),
   navSearchDot: document.getElementById('nav-search-dot'),
   viewLeads: document.getElementById('view-leads'),
   viewSearch: document.getElementById('view-search'),
+  viewTemplates: document.getElementById('view-templates'),
+  viewHelp: document.getElementById('view-help'),
   viewAdmin: document.getElementById('view-admin'),
   userAvatarInitials: document.getElementById('user-avatar-initials'),
   userSessionName: document.getElementById('user-session-name'),
@@ -118,6 +123,9 @@ const els = {
   modalAuditHistory: document.getElementById('modal-audit-history'),
   modalLeadActivity: document.getElementById('modal-lead-activity'),
   modalPitchSection: document.getElementById('modal-pitch-section'),
+  modalCustomTemplatesBar: document.getElementById('modal-custom-templates-bar'),
+  modalCustomTemplatesChips: document.getElementById('modal-custom-templates-chips'),
+  btnManageTemplatesFromModal: document.getElementById('btn-manage-templates-from-modal'),
   modalPitchTextarea: document.getElementById('modal-pitch-textarea'),
   modalFollowUpDate: document.getElementById('modal-followup-date'),
   modalFollowUpHint: document.getElementById('modal-followup-hint'),
@@ -156,7 +164,20 @@ const els = {
   passwordForm: document.getElementById('password-form'),
   pwdCurrent: document.getElementById('pwd-current'),
   pwdNew: document.getElementById('pwd-new'),
-  pwdConfirm: document.getElementById('pwd-confirm')
+  pwdConfirm: document.getElementById('pwd-confirm'),
+  // Vista Mis Mensajes (Plantillas)
+  templateForm: document.getElementById('template-form'),
+  tplFormHeading: document.getElementById('tpl-form-heading'),
+  tplId: document.getElementById('tpl-id'),
+  tplTitle: document.getElementById('tpl-title'),
+  tplCategory: document.getElementById('tpl-category'),
+  tplBody: document.getElementById('tpl-body'),
+  tplSharedWrap: document.getElementById('tpl-shared-wrap'),
+  tplShared: document.getElementById('tpl-shared'),
+  btnCancelTpl: document.getElementById('btn-cancel-tpl'),
+  btnSaveTpl: document.getElementById('btn-save-tpl'),
+  templatesCounter: document.getElementById('templates-counter'),
+  templatesList: document.getElementById('templates-list')
 };
 
 function escapeHtml(str) {
@@ -793,15 +814,60 @@ function getStagePitchText(lead, stage) {
   return adaptGreeting(map[stage] || map[1] || '');
 }
 
+function renderTemplateVariables(body, lead) {
+  const saludo = getBrowserGreeting();
+  const negocio = lead?.cleanName || lead?.name || 'su negocio';
+  const ciudad = String(lead?.city || 'Bogotá').split(',')[0].trim() || 'Bogotá';
+  const rubro = lead?.category || 'su sector';
+  const web = lead?.audit?.normalizedUrl || lead?.website || 'sin página web';
+  const plan = lead?.recommendedPlan || 'Plan Pro Empresa ($149.000/mes)';
+  const miNombre = currentUser?.fullName || 'Equipo IVIA';
+
+  return String(body || '')
+    .replace(/\{saludo\}/gi, saludo)
+    .replace(/\{negocio\}/gi, negocio)
+    .replace(/\{ciudad\}/gi, ciudad)
+    .replace(/\{rubro\}/gi, rubro)
+    .replace(/\{web\}/gi, web)
+    .replace(/\{plan\}/gi, plan)
+    .replace(/\{mi_nombre\}/gi, miNombre);
+}
+
+function renderModalCustomTemplates() {
+  if (!els.modalCustomTemplatesChips) return;
+  if (!Array.isArray(myTemplates) || myTemplates.length === 0) {
+    els.modalCustomTemplatesChips.innerHTML =
+      '<span style="font-size:0.78rem;color:#475569;">Aún no tienes mensajes guardados. Haz clic en "+ Gestionar mensajes" para crear tu primer guion.</span>';
+    return;
+  }
+  els.modalCustomTemplatesChips.innerHTML = myTemplates
+    .map(
+      (t) =>
+        `<button type="button" class="custom-tpl-chip" data-tpl-id="${escapeHtml(t.id)}">${
+          t.isShared ? '🌐 ' : '⭐ '
+        }${escapeHtml(t.title)}</button>`
+    )
+    .join('');
+}
+
 function setActiveStageTab(stage) {
+  const isCustom = stage === 'custom';
   currentStage = stage === 2 ? 2 : 1;
   document.querySelectorAll('.pitch-tab').forEach((tab) => {
-    tab.classList.toggle('active', Number(tab.dataset.stage) === currentStage);
+    tab.classList.toggle('active', String(tab.dataset.stage) === String(stage));
   });
   document.querySelectorAll('.reply-chip').forEach((chip) => chip.classList.remove('active'));
+  if (els.modalCustomTemplatesBar) {
+    els.modalCustomTemplatesBar.classList.toggle('hidden', !isCustom);
+  }
+  if (isCustom) {
+    renderModalCustomTemplates();
+  }
   els.btnSendWhatsappModal.querySelector('span').textContent =
     currentStage === 2
       ? 'Enviar Recordatorio 72h por WhatsApp →'
+      : isCustom
+      ? 'Enviar Mi Mensaje por WhatsApp →'
       : 'Enviar por WhatsApp (Contacto 1) →';
 }
 
@@ -1410,13 +1476,35 @@ els.btnClearAll.addEventListener('click', async () => {
 
 // Eventos del Modal de Pitch, Cadencia y Seguimiento
 document.querySelectorAll('.pitch-tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
+  tab.addEventListener('click', async () => {
     if (!currentModalLead) return;
-    const stage = Number(tab.dataset.stage) || 1;
+    const rawStage = tab.dataset.stage;
+    if (rawStage === 'custom') {
+      if (myTemplates.length === 0) await loadMyTemplates();
+      setActiveStageTab('custom');
+      return;
+    }
+    const stage = Number(rawStage) || 1;
     setActiveStageTab(stage);
     els.modalPitchTextarea.value = getStagePitchText(currentModalLead, stage);
     updateModalChannelHrefs();
   });
+});
+
+els.modalCustomTemplatesChips?.addEventListener('click', (e) => {
+  const chip = e.target.closest('button[data-tpl-id]');
+  if (!chip || !currentModalLead) return;
+  const tpl = myTemplates.find((t) => t.id === chip.dataset.tplId);
+  if (!tpl) return;
+  document.querySelectorAll('.custom-tpl-chip').forEach((c) => c.classList.remove('active'));
+  chip.classList.add('active');
+  els.modalPitchTextarea.value = renderTemplateVariables(tpl.body, currentModalLead);
+  updateModalChannelHrefs();
+});
+
+els.btnManageTemplatesFromModal?.addEventListener('click', () => {
+  els.pitchModal.classList.add('hidden');
+  switchView('templates');
 });
 
 document.querySelectorAll('.reply-chip').forEach((chip) => {
@@ -1782,7 +1870,10 @@ const ACTION_LABELS = {
   EXPORT_XLSX: '📊 Exportación Excel',
   EXPORT_CSV: '📄 Exportación CSV',
   MIGRATE_JSON: '📦 Migración JSON',
-  HISTORY_BACKFILL: '🗂️ Asignación histórica'
+  HISTORY_BACKFILL: '🗂️ Asignación histórica',
+  TEMPLATE_CREATE: '💬 Plantilla creada',
+  TEMPLATE_UPDATE: '✏️ Plantilla editada',
+  TEMPLATE_DELETE: '🗑️ Plantilla eliminada'
 };
 
 function formatDateTimeCO(isoStr) {
@@ -1899,6 +1990,14 @@ const VIEW_META = {
     title: 'Buscar nuevos clientes',
     subtitle: 'Encuentra negocios en Google Maps y detecta oportunidades comerciales automáticamente.'
   },
+  templates: {
+    title: 'Mis mensajes personalizados',
+    subtitle: 'Crea tus propios guiones de WhatsApp o correo y úsalos en 1 clic dentro de cada prospecto.'
+  },
+  help: {
+    title: 'Guía comercial IVIA',
+    subtitle: 'Planes oficiales, precios, garantía cero anticipos y respuestas rápidas de ivia.ingversia.com.'
+  },
   admin: {
     title: 'Equipo y actividad',
     subtitle: 'Crea perfiles para el equipo de Ingversia y revisa quién realizó cada cambio.'
@@ -1930,16 +2029,21 @@ function openSidebar() {
 
 async function switchView(viewName) {
   if (viewName === 'search' && !userLimits?.canScrape) viewName = 'leads';
+  if (viewName === 'templates' && !userLimits?.canEdit) viewName = 'leads';
   if (viewName === 'admin' && !userLimits?.isAdmin) viewName = 'leads';
 
   const views = {
     leads: els.viewLeads,
     search: els.viewSearch,
+    templates: els.viewTemplates,
+    help: els.viewHelp,
     admin: els.viewAdmin
   };
   const navs = {
     leads: els.navLeads,
     search: els.navSearch,
+    templates: els.navTemplates,
+    help: els.navHelp,
     admin: els.navAdmin
   };
 
@@ -1956,7 +2060,9 @@ async function switchView(viewName) {
 
   closeSidebar();
 
-  if (viewName === 'admin' && userLimits?.isAdmin) {
+  if (viewName === 'templates') {
+    await loadMyTemplates();
+  } else if (viewName === 'admin' && userLimits?.isAdmin) {
     await loadAdminUsers();
     await loadAuditLogs();
   }
@@ -1975,6 +2081,8 @@ function applySessionUI() {
 
   els.navAdmin?.classList.toggle('hidden', !userLimits.isAdmin);
   els.navSearch?.classList.toggle('hidden', !userLimits.canScrape);
+  els.navTemplates?.classList.toggle('hidden', !userLimits.canEdit);
+  els.tplSharedWrap?.classList.toggle('hidden', !userLimits.isAdmin);
   els.btnClearAll?.classList.toggle('hidden', !userLimits.canDelete);
   els.scrapePanel?.classList.toggle('hidden', !userLimits.canScrape);
   els.btnOpenSingle?.classList.toggle('hidden', !userLimits.canScrape);
@@ -1986,6 +2094,7 @@ function applySessionUI() {
   }
   applyScrapeLimitOptions(userLimits.maxScrapeResults);
   switchView('leads');
+  loadMyTemplates();
 }
 
 async function bootstrapSession() {
@@ -2183,9 +2292,194 @@ async function loadAuditLogs() {
 
 els.navLeads?.addEventListener('click', () => switchView('leads'));
 els.navSearch?.addEventListener('click', () => switchView('search'));
+els.navTemplates?.addEventListener('click', () => switchView('templates'));
+els.navHelp?.addEventListener('click', () => switchView('help'));
 els.navAdmin?.addEventListener('click', () => switchView('admin'));
 els.btnMobileMenu?.addEventListener('click', openSidebar);
 els.sidebarBackdrop?.addEventListener('click', closeSidebar);
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MIS MENSAJES PERSONALIZADOS & BOTONES DE COPIA DE GUÍA IVIA
+// ══════════════════════════════════════════════════════════════════════════════
+
+const TEMPLATE_CATEGORY_LABELS = {
+  primer_contacto: '1️⃣ Primer contacto',
+  seguimiento: '⏰ Seguimiento',
+  sin_web: '🔴 Sin página web',
+  correo_corporativo: '✉️ Correo corporativo',
+  tienda_online: '🛒 Tienda online',
+  respuesta_rapida: '💬 Respuesta rápida'
+};
+
+function resetTemplateForm() {
+  if (!els.templateForm) return;
+  els.templateForm.reset();
+  if (els.tplId) els.tplId.value = '';
+  if (els.tplFormHeading) els.tplFormHeading.textContent = 'Crear mensaje personalizado';
+  if (els.btnSaveTpl) els.btnSaveTpl.textContent = '💾 Guardar mensaje';
+  els.btnCancelTpl?.classList.add('hidden');
+}
+
+function renderTemplatesList() {
+  if (!els.templatesList) return;
+  if (els.templatesCounter) {
+    els.templatesCounter.textContent = `${myTemplates.length} ${
+      myTemplates.length === 1 ? 'mensaje' : 'mensajes'
+    }`;
+  }
+  if (myTemplates.length === 0) {
+    els.templatesList.innerHTML =
+      '<div class="empty-state">Aún no tienes mensajes guardados. Crea el primero a la izquierda para usarlo en cualquier prospecto.</div>';
+    return;
+  }
+
+  els.templatesList.innerHTML = myTemplates
+    .map((t) => {
+      const canModify =
+        t.ownerUserId === currentUser?.id || currentUser?.role === 'admin';
+      const catLabel = TEMPLATE_CATEGORY_LABELS[t.category] || t.category;
+      return `
+        <article class="template-card" data-tpl-card="${escapeHtml(t.id)}">
+          <div class="template-card-top">
+            <span class="template-card-title">${escapeHtml(t.title)}</span>
+            <div class="template-card-badges">
+              <span class="tpl-badge">${escapeHtml(catLabel)}</span>
+              <span class="tpl-badge ${t.isShared ? 'shared' : 'personal'}">${
+                t.isShared ? '🌐 Equipo IVIA' : '🔒 Solo mío'
+              }</span>
+            </div>
+          </div>
+          <div class="template-card-body">${escapeHtml(t.body)}</div>
+          <div class="template-card-footer">
+            <span class="template-card-meta">Creado por ${escapeHtml(t.ownerName)}</span>
+            <div class="template-card-actions">
+              <button type="button" class="btn btn-light-outline btn-sm" data-tpl-action="copy" data-id="${escapeHtml(t.id)}">📋 Copiar</button>
+              ${
+                canModify
+                  ? `<button type="button" class="btn btn-light-outline btn-sm" data-tpl-action="edit" data-id="${escapeHtml(t.id)}">✏️ Editar</button>
+                     <button type="button" class="btn btn-ghost-danger btn-sm" data-tpl-action="delete" data-id="${escapeHtml(t.id)}">Eliminar</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+async function loadMyTemplates() {
+  try {
+    const res = await apiFetch('/api/templates');
+    if (!res.ok) return;
+    const data = await res.json();
+    myTemplates = data.templates || [];
+    renderTemplatesList();
+    renderModalCustomTemplates();
+  } catch (_) {}
+}
+
+document.querySelectorAll('.var-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    if (!els.tplBody) return;
+    const token = chip.dataset.insertVar || '';
+    const start = els.tplBody.selectionStart ?? els.tplBody.value.length;
+    const end = els.tplBody.selectionEnd ?? els.tplBody.value.length;
+    const before = els.tplBody.value.slice(0, start);
+    const after = els.tplBody.value.slice(end);
+    els.tplBody.value = `${before}${token}${after}`;
+    const nextPos = start + token.length;
+    els.tplBody.focus();
+    els.tplBody.setSelectionRange(nextPos, nextPos);
+  });
+});
+
+els.btnCancelTpl?.addEventListener('click', resetTemplateForm);
+
+els.templateForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = els.tplId?.value?.trim() || '';
+  const payload = {
+    title: els.tplTitle.value.trim(),
+    category: els.tplCategory.value,
+    body: els.tplBody.value.trim()
+  };
+  if (userLimits?.isAdmin && els.tplShared) {
+    payload.isShared = Boolean(els.tplShared.checked);
+  }
+
+  const url = editId ? `/api/templates/${editId}` : '/api/templates';
+  const method = editId ? 'PATCH' : 'POST';
+  const res = await apiFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast({ title: 'Error', message: data.error || 'No se pudo guardar el mensaje.', variant: 'warn' });
+    return;
+  }
+
+  resetTemplateForm();
+  await loadMyTemplates();
+  showToast({
+    title: editId ? '✅ Mensaje actualizado' : '✅ Mensaje guardado',
+    message: `"${data.template.title}" ya está listo para usar en tus prospectos.`,
+    variant: 'success'
+  });
+});
+
+els.templatesList?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-tpl-action]');
+  if (!btn) return;
+  const action = btn.dataset.tplAction;
+  const id = btn.dataset.id;
+  const tpl = myTemplates.find((t) => t.id === id);
+  if (!tpl) return;
+
+  if (action === 'copy') {
+    await navigator.clipboard.writeText(tpl.body);
+    showToast({ title: '📋 Copiado', message: `"${tpl.title}" copiado al portapapeles.`, variant: 'info' });
+    return;
+  }
+
+  if (action === 'edit') {
+    if (els.tplId) els.tplId.value = tpl.id;
+    if (els.tplTitle) els.tplTitle.value = tpl.title;
+    if (els.tplCategory) els.tplCategory.value = tpl.category;
+    if (els.tplBody) els.tplBody.value = tpl.body;
+    if (els.tplShared) els.tplShared.checked = Boolean(tpl.isShared);
+    if (els.tplFormHeading) els.tplFormHeading.textContent = 'Editar mensaje personalizado';
+    if (els.btnSaveTpl) els.btnSaveTpl.textContent = '💾 Actualizar mensaje';
+    els.btnCancelTpl?.classList.remove('hidden');
+    els.tplTitle?.focus();
+    return;
+  }
+
+  if (action === 'delete') {
+    if (!confirm(`¿Eliminar el mensaje "${tpl.title}"?`)) return;
+    const res = await apiFetch(`/api/templates/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await loadMyTemplates();
+      if (els.tplId?.value === id) resetTemplateForm();
+      showToast({ title: '🗑️ Mensaje eliminado', message: `"${tpl.title}" fue eliminado.`, variant: 'info' });
+    }
+  }
+});
+
+document.querySelectorAll('.btn-copy-help').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const txt = btn.dataset.copyText || '';
+    if (!txt) return;
+    await navigator.clipboard.writeText(txt);
+    const prev = btn.textContent;
+    btn.textContent = '✅ ¡Copiado!';
+    setTimeout(() => {
+      btn.textContent = prev;
+    }, 1500);
+  });
+});
 
 document.querySelectorAll('.admin-tab').forEach((tab) => {
   tab.addEventListener('click', async () => {

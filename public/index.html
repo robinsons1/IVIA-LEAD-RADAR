@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=3" />
+  <link rel="stylesheet" href="/css/style.css?v=4" />
 </head>
 <body>
   <!-- ══ PANTALLA DE ACCESO (LOGIN PROPIO) ══ -->
@@ -79,6 +79,16 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <span class="nav-label">Buscar clientes</span>
           <span class="nav-live-dot hidden" id="nav-search-dot" title="Búsqueda en curso"></span>
+        </button>
+
+        <button type="button" class="nav-item" id="nav-templates" data-view="templates">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label">Mis mensajes</span>
+        </button>
+
+        <button type="button" class="nav-item" id="nav-help" data-view="help">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span class="nav-label">Guía IVIA</span>
         </button>
 
         <button type="button" class="nav-item hidden" id="nav-admin" data-view="admin">
@@ -243,7 +253,7 @@
                 <span class="pill-count" id="pill-count-broken">0</span>
               </button>
               <button type="button" class="filter-pill" data-filter="GENERIC_EMAIL">
-                <span>🟡 Usan @gmail</span>
+                <span>🟡 Sin correo corp.</span>
                 <span class="pill-count" id="pill-count-gmail">0</span>
               </button>
               <button type="button" class="filter-pill" data-filter="WHATSAPP_MOBILE">
@@ -494,6 +504,264 @@
             </div>
           </div>
         </section>
+
+        <!-- ══ VISTA 4: MIS MENSAJES PERSONALIZADOS ══ -->
+        <section id="view-templates" class="view-section hidden">
+          <div class="templates-grid">
+            <section class="card templates-form-card">
+              <span class="section-step-tag">Tus plantillas</span>
+              <h2 id="tpl-form-heading">Crear mensaje personalizado</h2>
+              <p class="tpl-form-desc">Guarda tus propios guiones de WhatsApp o correo y úsalos en 1 clic dentro de cualquier prospecto.</p>
+
+              <form id="template-form" class="tpl-form">
+                <input type="hidden" id="tpl-id" value="" />
+                <div class="form-field">
+                  <label for="tpl-title">Nombre del mensaje *</label>
+                  <input type="text" id="tpl-title" placeholder="Ej. Saludo Odontólogos Sin Web" minlength="2" maxlength="80" required />
+                </div>
+
+                <div class="form-field">
+                  <label for="tpl-category">Momento / Categoría</label>
+                  <select id="tpl-category">
+                    <option value="primer_contacto">1️⃣ Primer contacto</option>
+                    <option value="seguimiento">⏰ Seguimiento</option>
+                    <option value="sin_web">🔴 Sin página web</option>
+                    <option value="correo_corporativo">✉️ Correo corporativo</option>
+                    <option value="tienda_online">🛒 Tienda online</option>
+                    <option value="respuesta_rapida">💬 Respuesta rápida</option>
+                  </select>
+                </div>
+
+                <div class="form-field">
+                  <label for="tpl-body">Texto del mensaje *</label>
+                  <div class="var-chips-bar">
+                    <span class="var-chips-label">Insertar dato automático:</span>
+                    <button type="button" class="var-chip" data-insert-var="{saludo}">{saludo}</button>
+                    <button type="button" class="var-chip" data-insert-var="{negocio}">{negocio}</button>
+                    <button type="button" class="var-chip" data-insert-var="{ciudad}">{ciudad}</button>
+                    <button type="button" class="var-chip" data-insert-var="{rubro}">{rubro}</button>
+                    <button type="button" class="var-chip" data-insert-var="{web}">{web}</button>
+                    <button type="button" class="var-chip" data-insert-var="{plan}">{plan}</button>
+                    <button type="button" class="var-chip" data-insert-var="{mi_nombre}">{mi_nombre}</button>
+                  </div>
+                  <textarea id="tpl-body" rows="6" placeholder="Hola, {saludo}. Vi el perfil de {negocio} en {ciudad}..." minlength="5" maxlength="2500" required></textarea>
+                </div>
+
+                <label class="checkbox-label hidden" id="tpl-shared-wrap">
+                  <input type="checkbox" id="tpl-shared" />
+                  <span>Compartir con todo el equipo de Ingversia</span>
+                </label>
+
+                <div class="tpl-form-actions">
+                  <button type="button" class="btn btn-light-outline hidden" id="btn-cancel-tpl">Cancelar</button>
+                  <button type="submit" class="btn btn-primary" id="btn-save-tpl">💾 Guardar mensaje</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="card templates-list-card">
+              <div class="tpl-list-header">
+                <div>
+                  <h2>Mensajes guardados</h2>
+                  <p>Tus plantillas privadas y las compartidas por el equipo.</p>
+                </div>
+                <span class="results-counter" id="templates-counter">0 mensajes</span>
+              </div>
+              <div id="templates-list" class="templates-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ══ VISTA 5: GUÍA COMERCIAL IVIA (ivia.ingversia.com) ══ -->
+        <section id="view-help" class="view-section hidden">
+          <div class="help-hero card">
+            <div class="help-hero-main">
+              <span class="section-step-tag">Resumen oficial · ivia.ingversia.com</span>
+              <h2>¿Qué vendemos en IVIA y cuál es nuestra garantía?</h2>
+              <p>Diseñamos páginas web a la medida, configuramos correos corporativos oficiales y gestionamos hosting NVMe, dominio, seguridad SSL y soporte técnico continuo. <strong>El cliente paga únicamente cuando su sitio web está funcionando y aprobado (Cero Anticipos).</strong></p>
+              <div class="help-badges-row">
+                <span class="help-pill">⚡ Entrega en ~7 a 8 días hábiles</span>
+                <span class="help-pill">🛡️ Cero anticipos al iniciar</span>
+                <span class="help-pill">🔓 Sin permanencia forzosa</span>
+                <span class="help-pill">📄 Cuenta de cobro + RUT (Cód. 49)</span>
+              </div>
+            </div>
+            <a href="https://ivia.ingversia.com" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+              Abrir ivia.ingversia.com ↗
+            </a>
+          </div>
+
+          <!-- TARJETAS DE PLANES OFICIALES -->
+          <div class="plans-help-grid">
+            <article class="card plan-help-card">
+              <div class="plan-help-head">
+                <span class="plan-tag slate">Presencia &amp; Validación</span>
+                <h3>Plan Básico</h3>
+                <div class="plan-price">$89.000 <span>COP/mes</span></div>
+                <div class="plan-annual">Anual: $890.000 COP (2 meses gratis + Setup $0) · Setup mensual: $180.000</div>
+              </div>
+              <ul class="plan-features">
+                <li>Dominio estándar (.com / .co) por 1 año</li>
+                <li>Sitio web One-Page rápido y adaptado a celular</li>
+                <li>1 correo corporativo con dominio propio</li>
+                <li>Servidor NVMe + Certificado SSL activo</li>
+                <li>Botón directo a WhatsApp y Google Maps</li>
+              </ul>
+              <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Plan Básico IVIA ($89.000/mes o $890.000/año con 2 meses gratis y setup $0): Incluye sitio web profesional One-Page adaptado a celular, dominio propio por 1 año, 1 correo corporativo (@tunegocio.com), certificado SSL, servidor rápido y botón directo a WhatsApp y Google Maps. Entrega en ~7-8 días hábiles y pagas solo cuando apuebas.">
+                📋 Copiar resumen
+              </button>
+            </article>
+
+            <article class="card plan-help-card featured">
+              <div class="plan-help-head">
+                <span class="plan-tag blue">⭐ El más recomendado</span>
+                <h3>Plan Pro Empresa</h3>
+                <div class="plan-price">$149.000 <span>COP/mes</span></div>
+                <div class="plan-annual">Anual: $1.490.000 COP (2 meses gratis + Setup $0) · Setup mensual: $290.000</div>
+              </div>
+              <ul class="plan-features">
+                <li>Dominio estándar a elección por 1 año</li>
+                <li>Sitio web multi-página por líneas de servicio</li>
+                <li>Formulario de cotización inteligente</li>
+                <li>3 correos corporativos con dominio propio</li>
+                <li>2 cambios menores mensuales incluidos + copias de seguridad y SSL</li>
+              </ul>
+              <button type="button" class="btn btn-primary btn-sm btn-copy-help" data-copy-text="Plan Pro Empresa IVIA ($149.000/mes o $1.490.000/año con 2 meses gratis y setup $0): Incluye sitio web multi-página por líneas de servicio, dominio propio por 1 año, formulario de cotización inteligente, 3 correos corporativos (@tunegocio.com), 2 cambios mensuales incluidos, copias de seguridad y SSL. Cero anticipos: pagas al aprobar.">
+                📋 Copiar resumen
+              </button>
+            </article>
+
+            <article class="card plan-help-card">
+              <div class="plan-help-head">
+                <span class="plan-tag emerald">Ventas · E-Commerce</span>
+                <h3>Tienda Online</h3>
+                <div class="plan-price">$189.000 <span>COP/mes</span></div>
+                <div class="plan-annual">Anual: $1.890.000 COP (2 meses gratis + Setup $0) · Setup promo: $590.000</div>
+              </div>
+              <ul class="plan-features">
+                <li>Pasarela de pagos (Nequi, PSE, Tarjetas)</li>
+                <li>0% comisiones por tus ventas</li>
+                <li>Panel privado + rótulos de despacho listos</li>
+                <li>Recuperación de carritos por WhatsApp</li>
+                <li>Portal de rastreo de pedidos + hosting, dominio y SSL</li>
+              </ul>
+              <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Tienda Online IVIA ($189.000/mes o $1.890.000/año con 2 meses gratis y setup $0): E-commerce administrado con Nequi, PSE y tarjetas, 0% comisiones por venta, panel privado, rótulos de despacho, recuperación de carritos por WhatsApp, portal de rastreo para clientes, dominio, hosting y SSL.">
+                📋 Copiar resumen
+              </button>
+            </article>
+
+            <article class="card plan-help-card">
+              <div class="plan-help-head">
+                <span class="plan-tag amber">Soluciones clave</span>
+                <h3>Correo Corp. &amp; A Medida</h3>
+                <div class="plan-price">Según alcance</div>
+                <div class="plan-annual">Para negocios que ya tienen web pero usan @gmail o necesitan sistemas internos</div>
+              </div>
+              <ul class="plan-features">
+                <li>Buzones oficiales @tunegocio.com sin spam</li>
+                <li>Funciona en Outlook, Gmail, Apple Mail y celular</li>
+                <li>Sistemas a medida: citas, inventario, CRM propio</li>
+                <li>Generación automática de documentos y portales VIP</li>
+                <li>Sin licencias por usuario ni costos ocultos</li>
+              </ul>
+              <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="En IVIA configuramos correos corporativos oficiales (@tuempresa.com) con entrega directa sin spam compatibles con Outlook, Gmail o celular, y desarrollamos sistemas a la medida (citas, inventario, rastreadores, portales y CRM) sin licencias por usuario.">
+                📋 Copiar resumen
+              </button>
+            </article>
+          </div>
+
+          <!-- PREGUNTAS FRECUENTES + GUÍA CRM -->
+          <div class="help-bottom-grid">
+            <section class="card help-faq-card">
+              <h2>Preguntas frecuentes de clientes (con respuesta lista)</h2>
+              <p class="tpl-form-desc">Haz clic en cualquier pregunta para ver la respuesta oficial y copiarla directo al chat.</p>
+
+              <div class="faq-list">
+                <details class="faq-item" open>
+                  <summary>¿Cuánto tiempo tardan en tener lista la página web?</summary>
+                  <p>En un plazo promedio de <strong>7 a 8 días hábiles</strong> entregamos un link privado de prueba con el diseño, secciones y botones listos para que el cliente lo pruebe en su celular antes de publicar.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="En un plazo promedio de 7 a 8 días hábiles te entregamos un enlace privado de prueba para que navegues tu página en el celular y revises cada detalle antes de salir en vivo.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Hay que pagar anticipo o qué pasa si no me gusta el diseño?</summary>
+                  <p><strong>Cero anticipos.</strong> Trabajamos en los ajustes necesarios hasta que quede 100% satisfecho. Si al ver la prueba decide no continuar, no paga nada. Solo paga al aprobar.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="No cobramos ningún anticipo al iniciar. Diseñamos y montamos tu página primero, la pruebas en vivo y ajustamos detalles contigo; solo realizas el pago cuando apruebas el resultado final.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Qué necesita entregar el cliente para empezar?</summary>
+                  <p>Nada técnico: solo nos envía por WhatsApp su <strong>logo, fotos y la información</strong> de sus servicios o productos. Nosotros hacemos todo el diseño, configuración técnica y correos.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="No necesitas conocimientos técnicos: solo nos envías por WhatsApp tu logo, fotos y la info de tus servicios o productos, y nuestro equipo se encarga de todo el montaje, correos y seguridad.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Tiene cláusula de permanencia? ¿Qué pasa si se retira?</summary>
+                  <p><strong>Sin permanencia forzosa.</strong> Es suscripción mensual libre (o anual con 2 meses gratis). Al completar 12 meses de servicio adquiere los archivos estáticos de su código con total libertad.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="No manejamos cláusulas de permanencia forzosa; puedes retirarte cuando quieras. Además, al completar 12 meses de servicio adquieres los archivos estáticos de tu página con total libertad.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Cómo funciona el correo corporativo y dónde se abre?</summary>
+                  <p>Son cuentas oficiales (@tunegocio.com) configuradas para entrega directa sin caer en spam. Se pueden abrir en <strong>Outlook, Gmail, Apple Mail o cualquier celular</strong> iPhone/Android.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Tendrás cuentas oficiales (@tuempresa.com) configuradas contra spam para que lleguen directo a bandeja de entrada. Puedes abrirlas en Outlook, Gmail, Apple Mail o directamente en tu celular.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Qué pasa si necesitan cambiar fotos, precios o teléfonos después?</summary>
+                  <p>Los planes con soporte activo incluyen actualizaciones mensuales aplicadas directamente por nuestro equipo (atención en 24–48 h hábiles), además de copias de seguridad periódicas.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Nuestros planes incluyen soporte continuo y actualizaciones mensuales de textos, fotos o teléfonos aplicadas por nuestro equipo en 24 a 48 horas hábiles, más copias de seguridad automáticas.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Garantizan aparecer de primero en Google?</summary>
+                  <p>Configuramos la estructura SEO técnica y el perfil de Google Maps para indexar correctamente, pero con transparencia aclaramos que ninguna agencia seria promete el puesto #1 garantizado porque depende del sector y competencia.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Configuramos toda la estructura SEO técnica y optimizamos tu presencia con Google Maps para que Google indexe tu web correctamente; el posicionamiento exacto depende de tu sector y competencia.">📋 Copiar respuesta</button>
+                </details>
+
+                <details class="faq-item">
+                  <summary>¿Entregan factura o cuenta de cobro y RUT?</summary>
+                  <p>Sí. Ingversia opera como prestador No Responsable de IVA (RUT Cód. 49) y entrega <strong>cuenta de cobro formal y RUT</strong> para respaldo contable de la empresa cliente.</p>
+                  <button type="button" class="btn btn-light-outline btn-sm btn-copy-help" data-copy-text="Sí, trabajamos con total respaldo formal entregando cuenta de cobro y RUT (No Responsable de IVA - Cód. 49) para la contabilidad de tu empresa.">📋 Copiar respuesta</button>
+                </details>
+              </div>
+            </section>
+
+            <section class="card help-workflow-card">
+              <h2>¿Cómo usar este CRM en 4 pasos?</h2>
+              <div class="crm-steps-grid">
+                <div class="crm-step-box">
+                  <span class="crm-step-num">1</span>
+                  <div>
+                    <strong>Filtra lo que más se vende</strong>
+                    <p>En <em>Prospectos</em> prioriza <strong>🔴 Sin web</strong> y <strong>🟡 Sin correo corp.</strong>; los de mayor puntaje aparecen primero.</p>
+                  </div>
+                </div>
+                <div class="crm-step-box">
+                  <span class="crm-step-num">2</span>
+                  <div>
+                    <strong>Elige o personaliza el mensaje</strong>
+                    <p>Pulsa <em>💬 Pitch / WA</em>. Puedes usar el guion automático o tus propios guiones en la pestaña <strong>⭐ Mis mensajes</strong>.</p>
+                  </div>
+                </div>
+                <div class="crm-step-box">
+                  <span class="crm-step-num">3</span>
+                  <div>
+                    <strong>Envía por WhatsApp y guarda nota</strong>
+                    <p>Al enviar, el CRM marca automáticamente el estado en <em>Contactado</em> y agenda el recordatorio a 72h hábiles en Colombia.</p>
+                  </div>
+                </div>
+                <div class="crm-step-box">
+                  <span class="crm-step-num">4</span>
+                  <div>
+                    <strong>Busca nuevos clientes cuando falten</strong>
+                    <p>En <em>Buscar clientes</em> elige un rubro y ciudad (máx. 20 por búsqueda para cuidar la velocidad del servidor).</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -575,6 +843,17 @@
             <button type="button" class="pitch-tab" data-stage="2">
               2️⃣ Recordatorio (72h hábiles)
             </button>
+            <button type="button" class="pitch-tab" data-stage="custom" id="tab-custom-templates">
+              ⭐ Mis mensajes
+            </button>
+          </div>
+
+          <div class="custom-templates-bar hidden" id="modal-custom-templates-bar">
+            <div class="custom-templates-bar-top">
+              <span class="quick-replies-label">⭐ Elige uno de tus mensajes guardados:</span>
+              <button type="button" class="btn btn-light-outline btn-sm" id="btn-manage-templates-from-modal">+ Gestionar mensajes</button>
+            </div>
+            <div class="custom-templates-chips" id="modal-custom-templates-chips"></div>
           </div>
 
           <div class="quick-replies-bar">
@@ -717,7 +996,7 @@
 
   <div class="toast-stack" id="toast-stack"></div>
 
-  <script src="/js/colombiaCalendar.js?v=3"></script>
-  <script src="/js/app.js?v=3"></script>
+  <script src="/js/colombiaCalendar.js?v=4"></script>
+  <script src="/js/app.js?v=4"></script>
 </body>
 </html>

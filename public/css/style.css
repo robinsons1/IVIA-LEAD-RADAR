@@ -256,6 +256,8 @@ code {
 }
 
 .form-field input[type="text"],
+.form-field input[type="password"],
+.form-field input[type="email"],
 .form-field select,
 .form-field textarea {
   width: 100%;
@@ -1713,9 +1715,9 @@ code {
   pointer-events: none;
 }
 
-.login-input-wrap input {
+.login-form .login-input-wrap input {
   width: 100%;
-  padding: 0.72rem 2.5rem 0.72rem 2.5rem;
+  padding: 0.72rem 2.5rem;
   border: 1.5px solid var(--slate-200);
   border-radius: 10px;
   font-size: 0.9rem;
@@ -1724,7 +1726,7 @@ code {
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
-.login-input-wrap input:focus {
+.login-form .login-input-wrap input:focus {
   outline: none;
   background: #ffffff;
   border-color: var(--blue-600);

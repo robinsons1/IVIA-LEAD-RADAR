@@ -1,9 +1,16 @@
 # Dependencias
 node_modules/
 
+# Base de datos SQLite y snapshots (no subir a Git)
+data/*.sqlite
+data/*.sqlite-*
+data/snapshots/
+
 # Archivos temporales y logs
 *.tmp
 output/*.log
+output/*.xlsx
+output/*.csv
 npm-debug.log*
 
 # Variables de entorno

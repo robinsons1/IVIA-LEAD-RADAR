@@ -1,8 +1,13 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
 const {
+  DATA_DIR,
+  getLeadsCount,
   loadLeads,
+  loadLeadById,
   upsertLead,
   updateLeadCrm,
   updateLeadFull,
@@ -10,8 +15,27 @@ const {
   deleteLead,
   clearLeads,
   loadProgress,
-  toLocalDateString
+  recordAuditLog,
+  listAuditLogs,
+  createWalSnapshot
 } = require('./storage/db');
+const { getDb } = require('./storage/sqlite');
+const {
+  getClientIp,
+  getUserLimits,
+  ensureInitialAdmin,
+  authenticateUser,
+  getSessionFromRequest,
+  revokeSessionFromRequest,
+  setSessionCookie,
+  clearSessionCookie,
+  requireAuth,
+  requireRole,
+  listUsers,
+  createUser,
+  updateUser,
+  changeOwnPassword
+} = require('./auth/authService');
 const {
   getColombiaTodayStr,
   nextBusinessDay,
@@ -32,11 +56,12 @@ const { exportLeadsToCsv, exportLeadsToExcel } = require('./export/exporter');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.set('trust proxy', 1);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
-// Clientes SSE conectados para recibir progreso en tiempo real
+// Clientes SSE conectados para recibir progreso y cambios en tiempo real
 const sseClients = new Set();
 
 function broadcastEvent(payload) {
@@ -48,6 +73,28 @@ function broadcastEvent(payload) {
       sseClients.delete(res);
     }
   }
+}
+
+function isPrivateOrTailscaleAddress(rawIp) {
+  const ip = String(rawIp || '').replace(/^::ffff:/, '').trim();
+  if (!ip) return false;
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return true;
+  const parts = ip.split('.').map(Number);
+  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+    // 172.16.0.0/12 (Docker bridge)
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    // 100.64.0.0/10 (Tailscale CGNAT)
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+  }
+  return false;
+}
+
+function timingSafeEqualsStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function computeStats(leads) {
@@ -91,11 +138,145 @@ function computeStats(leads) {
   };
 }
 
+function initializeApp() {
+  getDb();
+  ensureInitialAdmin();
+  rescoreAndMigrateLeads({ onlyIfNeeded: true });
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// RUTAS PÚBLICAS (HEALTH, AUTH, SNAPSHOT INTERNO)
+// ══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/health', (req, res) => {
+  try {
+    const leadsCount = getLeadsCount();
+    res.json({
+      ok: true,
+      service: 'ivia-crm-radar',
+      leadsCount,
+      uptimeSec: Math.floor(process.uptime())
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { username = '', password = '' } = req.body || {};
+  if (!String(username).trim() || !String(password)) {
+    return res.status(400).json({ error: 'Ingresa tu usuario y contraseña.' });
+  }
+
+  const result = authenticateUser(username, password, req);
+  if (!result.ok) {
+    return res.status(result.status).json({ error: result.error });
+  }
+
+  setSessionCookie(res, req, result.token, result.expiresAt);
+  return res.json({
+    ok: true,
+    user: result.user,
+    limits: getUserLimits(result.user)
+  });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  revokeSessionFromRequest(req);
+  clearSessionCookie(res, req);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return res.status(401).json({ error: 'No autenticado.' });
+  }
+  return res.json({
+    ok: true,
+    user: session.user,
+    limits: getUserLimits(session.user)
+  });
+});
+
+app.post('/api/auth/change-password', requireAuth, (req, res) => {
+  try {
+    const { currentPassword = '', newPassword = '' } = req.body || {};
+    changeOwnPassword(req.user.id, currentPassword, newPassword, req.user, getClientIp(req));
+    res.json({ ok: true, message: 'Contraseña actualizada correctamente.' });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// Snapshot WAL-safe local para backups automáticos (solo red interna / Tailscale + token)
+app.post('/api/internal/snapshot', (req, res) => {
+  const expectedToken = process.env.INTERNAL_SNAPSHOT_TOKEN || '';
+  if (!expectedToken) {
+    return res.status(503).json({ error: 'INTERNAL_SNAPSHOT_TOKEN no configurado en el servidor.' });
+  }
+
+  if (req.headers['cf-connecting-ip']) {
+    return res.status(403).json({ error: 'Endpoint interno no disponible desde internet.' });
+  }
+
+  const remoteAddr = req.socket?.remoteAddress || req.ip;
+  if (!isPrivateOrTailscaleAddress(remoteAddr)) {
+    return res.status(403).json({ error: 'Acceso permitido solo desde red interna o Tailscale.' });
+  }
+
+  const providedToken = req.headers['x-snapshot-token'] || '';
+  if (!timingSafeEqualsStr(providedToken, expectedToken)) {
+    return res.status(403).json({ error: 'Token de snapshot inválido.' });
+  }
+
+  try {
+    const snapshotsDir = path.join(DATA_DIR, 'snapshots');
+    if (!fs.existsSync(snapshotsDir)) fs.mkdirSync(snapshotsDir, { recursive: true });
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(
+      now.getHours()
+    )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const targetFile = path.join(snapshotsDir, `crm_radar_${stamp}.sqlite`);
+
+    const info = createWalSnapshot(targetFile);
+
+    // Retención local en snapshots/ de 7 días (evita crecimiento infinito)
+    const cutoffMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    for (const entry of fs.readdirSync(snapshotsDir)) {
+      if (!entry.startsWith('crm_radar_') || !entry.endsWith('.sqlite')) continue;
+      const full = path.join(snapshotsDir, entry);
+      if (full === info.file) continue;
+      try {
+        const st = fs.statSync(full);
+        if (st.mtimeMs < cutoffMs) fs.unlinkSync(full);
+      } catch (_) {}
+    }
+
+    res.json({
+      ok: true,
+      filename: path.basename(info.file),
+      file: info.file,
+      sizeBytes: info.sizeBytes,
+      integrity: info.integrity
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// RUTAS PROTEGIDAS DEL CRM Y PROSPECCIÓN
+// ══════════════════════════════════════════════════════════════════════════════
+
 // Stream SSE en tiempo real
-app.get('/api/scrape/stream', (req, res) => {
+app.get('/api/scrape/stream', requireAuth, (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
   res.write(
@@ -107,13 +288,23 @@ app.get('/api/scrape/stream', (req, res) => {
   );
 
   sseClients.add(res);
+  const keepaliveTimer = setInterval(() => {
+    try {
+      res.write(': keepalive\n\n');
+    } catch (_) {
+      clearInterval(keepaliveTimer);
+      sseClients.delete(res);
+    }
+  }, 25000);
+
   req.on('close', () => {
+    clearInterval(keepaliveTimer);
     sseClients.delete(res);
   });
 });
 
 // Obtener todos los prospectos y métricas
-app.get('/api/leads', (req, res) => {
+app.get('/api/leads', requireAuth, (req, res) => {
   const leads = loadLeads();
   res.json({
     leads,
@@ -123,8 +314,18 @@ app.get('/api/leads', (req, res) => {
   });
 });
 
+// Historial de actividad de un prospecto específico
+app.get('/api/leads/:id/activity', requireAuth, (req, res) => {
+  const existing = loadLeadById(req.params.id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Prospecto no encontrado' });
+  }
+  const result = listAuditLogs({ entityId: req.params.id, limit: 50, offset: 0 });
+  res.json({ ok: true, logs: result.logs });
+});
+
 // Calendario oficial de festivos de Colombia y días hábiles
-app.get('/api/holidays', (req, res) => {
+app.get('/api/holidays', requireAuth, (req, res) => {
   const today = getColombiaTodayStr();
   const defaultYear = Number(today.slice(0, 4));
   const parsedYear = Number(req.query.year);
@@ -144,27 +345,56 @@ app.get('/api/holidays', (req, res) => {
   });
 });
 
-// Iniciar extracción en Google Maps + Auditoría IVIA
-app.post('/api/scrape/start', (req, res) => {
+// Iniciar extracción en Google Maps + Auditoría IVIA (máx 1 a la vez para proteger RAM)
+app.post('/api/scrape/start', requireRole('admin', 'operador'), (req, res) => {
   const status = getJobStatus();
   if (status.running) {
+    const ownerName = status.startedBy?.fullName || status.startedBy?.username || 'otro usuario';
     return res.status(409).json({
-      error: 'Ya hay una búsqueda en curso. Detén la actual antes de iniciar otra.'
+      error: `Ya hay una búsqueda en curso iniciada por ${ownerName}. Espera a que finalice para cuidar la RAM del servidor.`,
+      job: status
     });
   }
 
+  const limits = getUserLimits(req.user);
   const {
     query = 'Odontólogos',
     location = 'Chapinero, Bogotá',
-    maxResults = 20,
+    maxResults = 15,
     auditWebsites = true,
     headless = true,
     resume = false
   } = req.body || {};
 
+  const requestedLimit = Number(maxResults) || 15;
+  if (requestedLimit < 1 || requestedLimit > limits.maxScrapeResults) {
+    return res.status(400).json({
+      error: `Tu perfil permite máximo ${limits.maxScrapeResults} prospectos por búsqueda para proteger la memoria del servidor.`
+    });
+  }
+
+  const ipAddress = getClientIp(req);
+  recordAuditLog({
+    actor: req.user,
+    action: 'SCRAPE_START',
+    entityType: 'scrape',
+    entityLabel: `${String(query).trim()} en ${String(location).trim()}`,
+    changes: { maxResults: requestedLimit, auditWebsites: auditWebsites !== false },
+    ipAddress
+  });
+
   // Lanzar en segundo plano y transmitir eventos por SSE
   runLeadPipeline(
-    { query, location, maxResults, auditWebsites, headless, resume },
+    {
+      query,
+      location,
+      maxResults: requestedLimit,
+      auditWebsites,
+      headless,
+      resume,
+      actor: req.user,
+      ipAddress
+    },
     (event) => broadcastEvent(event)
   ).catch((err) => {
     broadcastEvent({
@@ -177,14 +407,36 @@ app.post('/api/scrape/start', (req, res) => {
 
   res.json({
     ok: true,
-    message: `Búsqueda iniciada: "${query} en ${location}"`,
+    message: `Búsqueda iniciada por ${req.user.fullName}: "${query} en ${location}" (máx. ${requestedLimit})`,
     job: getJobStatus()
   });
 });
 
-// Detener extracción activa
-app.post('/api/scrape/stop', (req, res) => {
+// Detener extracción activa (solo quien la lanzó o admin)
+app.post('/api/scrape/stop', requireRole('admin', 'operador'), (req, res) => {
+  const status = getJobStatus();
+  if (!status.running) {
+    return res.json({ ok: false, message: 'No hay ninguna búsqueda en curso.' });
+  }
+
+  if (req.user.role !== 'admin' && status.startedBy?.id && status.startedBy.id !== req.user.id) {
+    return res.status(403).json({
+      error: `Solo ${status.startedBy.fullName} o un administrador puede detener esta búsqueda.`
+    });
+  }
+
   const stopped = requestStopJob();
+  if (stopped) {
+    recordAuditLog({
+      actor: req.user,
+      action: 'SCRAPE_STOP',
+      entityType: 'scrape',
+      entityLabel: `${status.query} en ${status.location}`,
+      changes: { processed: status.processed || 0 },
+      ipAddress: getClientIp(req)
+    });
+  }
+
   res.json({
     ok: stopped,
     message: stopped
@@ -194,7 +446,7 @@ app.post('/api/scrape/stop', (req, res) => {
 });
 
 // Auditoría rápida individual de cualquier negocio o sitio web manual
-app.post('/api/audit-single', async (req, res) => {
+app.post('/api/audit-single', requireRole('admin', 'operador'), async (req, res) => {
   try {
     const {
       name = 'Empresa Prospecto',
@@ -221,7 +473,12 @@ app.post('/api/audit-single', async (req, res) => {
     const scored = scoreAndBuildPitch(rawLead, audit);
     const { lead, isNew, auditChange } = upsertLead(
       { ...rawLead, ...scored, audit },
-      { source: 'manual', markUnread: true }
+      {
+        source: 'manual',
+        markUnread: true,
+        actor: req.user,
+        ipAddress: getClientIp(req)
+      }
     );
     broadcastEvent({
       type: 'lead',
@@ -238,19 +495,28 @@ app.post('/api/audit-single', async (req, res) => {
 });
 
 // Actualizar estado CRM, notas o mensaje personalizado de un prospecto
-app.patch('/api/leads/:id', (req, res) => {
-  const updated = updateLeadCrm(req.params.id, req.body || {});
+app.patch('/api/leads/:id', requireRole('admin', 'operador'), (req, res) => {
+  const updated = updateLeadCrm(req.params.id, req.body || {}, {
+    actor: req.user,
+    ipAddress: getClientIp(req)
+  });
   if (!updated) {
     return res.status(404).json({ error: 'Prospecto no encontrado' });
   }
+  broadcastEvent({
+    type: 'lead',
+    lead: updated,
+    isNew: false,
+    auditChange: null,
+    job: getJobStatus()
+  });
   res.json({ ok: true, lead: updated });
 });
 
 // Re-auditar en vivo un prospecto existente (sin perder CRM ni historial)
-app.post('/api/leads/:id/reaudit', async (req, res) => {
+app.post('/api/leads/:id/reaudit', requireRole('admin', 'operador'), async (req, res) => {
   try {
-    const leads = loadLeads();
-    const existing = leads.find((l) => l.id === req.params.id);
+    const existing = loadLeadById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Prospecto no encontrado' });
     }
@@ -264,7 +530,12 @@ app.post('/api/leads/:id/reaudit', async (req, res) => {
         ...scored,
         audit: freshAudit
       },
-      { source: 'reaudit', markUnread: false }
+      {
+        source: 'reaudit',
+        markUnread: false,
+        actor: req.user,
+        ipAddress: getClientIp(req)
+      }
     );
 
     const newHistoryLen = Array.isArray(updated.auditHistory) ? updated.auditHistory.length : 0;
@@ -283,36 +554,55 @@ app.post('/api/leads/:id/reaudit', async (req, res) => {
   }
 });
 
-// Recalcular score, cadencias y campos de seguimiento sobre la base local
-app.post('/api/leads/rescore', (req, res) => {
+// Recalcular score, cadencias y campos de seguimiento sobre la base local (solo admin)
+app.post('/api/leads/rescore', requireRole('admin'), (req, res) => {
   try {
-    const result = rescoreAndMigrateLeads();
+    const result = rescoreAndMigrateLeads({
+      actor: req.user,
+      ipAddress: getClientIp(req)
+    });
     res.json({ ok: true, total: result.total, stats: computeStats(result.leads), leads: result.leads });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Eliminar un prospecto
-app.delete('/api/leads/:id', (req, res) => {
-  const deleted = deleteLead(req.params.id);
+// Eliminar un prospecto (solo admin)
+app.delete('/api/leads/:id', requireRole('admin'), (req, res) => {
+  const deleted = deleteLead(req.params.id, {
+    actor: req.user,
+    ipAddress: getClientIp(req)
+  });
   if (!deleted) {
     return res.status(404).json({ error: 'Prospecto no encontrado' });
   }
+  broadcastEvent({ type: 'lead_deleted', id: req.params.id });
   res.json({ ok: true });
 });
 
-// Limpiar todos los prospectos
-app.delete('/api/leads', (req, res) => {
-  clearLeads();
+// Limpiar todos los prospectos (solo admin)
+app.delete('/api/leads', requireRole('admin'), (req, res) => {
+  clearLeads({
+    actor: req.user,
+    ipAddress: getClientIp(req)
+  });
+  broadcastEvent({ type: 'leads_cleared' });
   res.json({ ok: true });
 });
 
 // Descargar Excel (.xlsx)
-app.get('/api/export/xlsx', async (req, res) => {
+app.get('/api/export/xlsx', requireRole('admin', 'operador'), async (req, res) => {
   try {
     const leads = loadLeads();
     const filePath = await exportLeadsToExcel(leads);
+    recordAuditLog({
+      actor: req.user,
+      action: 'EXPORT_XLSX',
+      entityType: 'export',
+      entityLabel: path.basename(filePath),
+      changes: { exportedLeads: leads.length },
+      ipAddress: getClientIp(req)
+    });
     res.download(filePath, path.basename(filePath));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -320,24 +610,72 @@ app.get('/api/export/xlsx', async (req, res) => {
 });
 
 // Descargar CSV (.csv)
-app.get('/api/export/csv', (req, res) => {
+app.get('/api/export/csv', requireRole('admin', 'operador'), (req, res) => {
   try {
     const leads = loadLeads();
     const filePath = exportLeadsToCsv(leads);
+    recordAuditLog({
+      actor: req.user,
+      action: 'EXPORT_CSV',
+      entityType: 'export',
+      entityLabel: path.basename(filePath),
+      changes: { exportedLeads: leads.length },
+      ipAddress: getClientIp(req)
+    });
     res.download(filePath, path.basename(filePath));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+// ══════════════════════════════════════════════════════════════════════════════
+// PANEL DE ADMINISTRACIÓN: PERFILES Y BITÁCORA DE AUDITORÍA
+// ══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/admin/users', requireRole('admin'), (req, res) => {
+  res.json({ ok: true, users: listUsers() });
+});
+
+app.post('/api/admin/users', requireRole('admin'), (req, res) => {
+  try {
+    const user = createUser(req.body || {}, req.user, getClientIp(req));
+    res.status(201).json({ ok: true, user });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/users/:id', requireRole('admin'), (req, res) => {
+  try {
+    const user = updateUser(req.params.id, req.body || {}, req.user, getClientIp(req));
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/audit-logs', requireRole('admin'), (req, res) => {
+  const { userId = '', action = '', entityId = '', search = '', limit = '120', offset = '0' } = req.query;
+  const result = listAuditLogs({
+    userId,
+    action,
+    entityId,
+    search,
+    limit: Number(limit) || 120,
+    offset: Number(offset) || 0
+  });
+  res.json({ ok: true, total: result.total, logs: result.logs });
+});
+
 if (require.main === module) {
-  rescoreAndMigrateLeads({ onlyIfNeeded: true });
+  initializeApp();
   app.listen(PORT, () => {
     console.log('\n══════════════════════════════════════════════════════════════');
-    console.log(' 🚀 IVIA LEAD RADAR — DASHBOARD & MOTOR DE PROSPECCIÓN ACTIVO');
-    console.log(` 🌐 Abre en tu navegador: http://localhost:${PORT}`);
+    console.log(' 🚀 IVIA LEAD RADAR — CRM MULTIUSUARIO & MOTOR DE PROSPECCIÓN');
+    console.log(` 🌐 Escuchando en puerto: ${PORT}`);
     console.log('══════════════════════════════════════════════════════════════\n');
   });
 }
 
 module.exports = app;
+module.exports.initializeApp = initializeApp;

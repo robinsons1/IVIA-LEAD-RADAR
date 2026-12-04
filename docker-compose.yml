@@ -1,0 +1,26 @@
+services:
+  crm-radar:
+    build: .
+    container_name: crm_radar
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: America/Bogota
+      NODE_OPTIONS: "--max-old-space-size=384"
+    ports:
+      - "100.92.40.116:8087:3000"
+      - "127.0.0.1:8087:3000"
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    shm_size: "512m"
+    mem_limit: "1200m"
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"

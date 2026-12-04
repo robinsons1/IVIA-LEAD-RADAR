@@ -7,23 +7,26 @@ const {
   nextBusinessDay,
   addBusinessDays
 } = require('../../public/js/colombiaCalendar');
+const {
+  ROOT_DIR,
+  DATA_DIR,
+  OUTPUT_DIR,
+  LEGACY_LEADS_FILE,
+  LEGACY_PROGRESS_FILE,
+  ensureDirs,
+  getDb,
+  runTransaction,
+  upsertLeadRow,
+  recordAuditLog,
+  listAuditLogs,
+  createWalSnapshot
+} = require('./sqlite');
 
-const ROOT_DIR = path.resolve(__dirname, '../..');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
-const OUTPUT_DIR = path.join(ROOT_DIR, 'output');
-
-const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
-const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
 const LOG_FILE = path.join(OUTPUT_DIR, 'scrape.log');
 
 const FOLLOWUP_BUSINESS_DAYS = 3;
 const MAX_AUTO_FOLLOWUP_TOUCHES = 2;
 const FOLLOWUP_RULE_VERSION = 'co-72h-biz-v1';
-
-function ensureDirs() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-}
 
 /**
  * Formatea una fecha en YYYY-MM-DD usando la hora oficial de Colombia (America/Bogota)
@@ -45,14 +48,13 @@ function getDefaultFollowUpBusinessDays(followUpCount) {
   return null;
 }
 
-/**
- * Escritura atómica para evitar corrupción si el proceso se interrumpe (Ctrl+C / apagado)
- */
-function atomicWriteJson(filePath, data) {
-  ensureDirs();
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmpPath, filePath);
+function normalizeActor(actor) {
+  if (!actor) return null;
+  return {
+    id: actor.id ? String(actor.id) : null,
+    username: actor.username ? String(actor.username) : 'sistema',
+    fullName: actor.fullName ? String(actor.fullName) : actor.username ? String(actor.username) : 'Sistema'
+  };
 }
 
 /**
@@ -122,21 +124,45 @@ function generateLeadKey(lead) {
   return `key_${normName}_${normPhone || (lead.address || '').slice(0, 12).replace(/\W/g, '')}`;
 }
 
+function getLeadsCount() {
+  const db = getDb();
+  const row = db.prepare('SELECT COUNT(*) AS cnt FROM leads').get();
+  return row?.cnt || 0;
+}
+
 function loadLeads() {
-  ensureDirs();
-  if (!fs.existsSync(LEADS_FILE)) return [];
-  try {
-    const raw = fs.readFileSync(LEADS_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('Error cargando leads.json:', err.message);
-    return [];
+  const db = getDb();
+  const rows = db.prepare('SELECT payload_json FROM leads ORDER BY created_at DESC, rowid ASC').all();
+  const list = [];
+  for (const row of rows) {
+    try {
+      list.push(JSON.parse(row.payload_json));
+    } catch (_) {}
   }
+  return list;
 }
 
 function saveLeads(leads) {
-  atomicWriteJson(LEADS_FILE, leads);
+  const db = getDb();
+  runTransaction(db, () => {
+    db.exec('DELETE FROM leads');
+    for (const lead of leads) {
+      if (lead && lead.id) {
+        upsertLeadRow(db, lead);
+      }
+    }
+  });
+}
+
+function loadLeadById(id) {
+  const db = getDb();
+  const row = db.prepare('SELECT payload_json FROM leads WHERE id = ?').get(String(id));
+  if (!row) return null;
+  try {
+    return JSON.parse(row.payload_json);
+  } catch (_) {
+    return null;
+  }
 }
 
 /**
@@ -331,7 +357,10 @@ function mergeBranchesLists(primaryLead, candidateBranches) {
  * Consolida distintas sedes de la misma empresa si comparten dominio propio o nombre+teléfono.
  */
 function upsertLead(leadData, options = {}) {
+  const db = getDb();
   const leads = loadLeads();
+  const actor = normalizeActor(options.actor);
+  const ipAddress = options.ipAddress || null;
   const key = generateLeadKey(leadData);
   let existingIdx = leads.findIndex(
     (l) => l.dedupKey === key || (l.id && l.id === leadData.id)
@@ -402,6 +431,8 @@ function upsertLead(leadData, options = {}) {
       auditHistory,
       lastAuditChange: auditChange || existing.lastAuditChange || null,
       hasUnreadAuditChange,
+      createdBy: existing.createdBy || null,
+      updatedBy: actor || existing.updatedBy || null,
       auditedAt: promoteIncoming ? leadData.auditedAt || now : existing.auditedAt || now,
       createdAt: existing.createdAt || now,
       updatedAt: now
@@ -416,8 +447,25 @@ function upsertLead(leadData, options = {}) {
       ])
     };
 
-    leads[existingIdx] = updated;
-    saveLeads(leads);
+    runTransaction(db, () => {
+      upsertLeadRow(db, updated);
+      if (actor && (auditChange || isOtherBranch || options.source === 'manual')) {
+        recordAuditLog({
+          actor,
+          action: 'LEAD_UPDATE_AUDIT',
+          entityType: 'lead',
+          entityId: updated.id,
+          entityLabel: updated.name,
+          changes: {
+            source: options.source || 'scrape',
+            mergedBranch: isOtherBranch,
+            auditSummary: auditChange ? auditChange.summary : 'Actualización de auditoría'
+          },
+          ipAddress
+        });
+      }
+    });
+
     return { lead: updated, isNew: false, auditChange, mergedBranch: isOtherBranch };
   } else {
     const newLead = {
@@ -435,23 +483,44 @@ function upsertLead(leadData, options = {}) {
       auditHistory: [],
       lastAuditChange: null,
       hasUnreadAuditChange: false,
+      createdBy: actor,
+      updatedBy: actor,
       auditedAt: now,
       createdAt: now,
       updatedAt: now,
       ...leadData
     };
-    leads.unshift(newLead);
-    saveLeads(leads);
+
+    runTransaction(db, () => {
+      upsertLeadRow(db, newLead);
+      if (actor) {
+        recordAuditLog({
+          actor,
+          action: 'LEAD_CREATE',
+          entityType: 'lead',
+          entityId: newLead.id,
+          entityLabel: newLead.name,
+          changes: {
+            source: options.source || 'scrape',
+            score: newLead.score || 0,
+            city: newLead.city || ''
+          },
+          ipAddress
+        });
+      }
+    });
+
     return { lead: newLead, isNew: true, auditChange: null, mergedBranch: false };
   }
 }
 
-function updateLeadCrm(id, updates) {
-  const leads = loadLeads();
-  const idx = leads.findIndex((l) => l.id === id);
-  if (idx === -1) return null;
+function updateLeadCrm(id, updates, options = {}) {
+  const db = getDb();
+  const existing = loadLeadById(id);
+  if (!existing) return null;
 
-  const existing = leads[idx];
+  const actor = normalizeActor(options.actor);
+  const ipAddress = options.ipAddress || null;
   const nowIso = new Date().toISOString();
   const allowed = {};
 
@@ -484,6 +553,7 @@ function updateLeadCrm(id, updates) {
     }
   }
 
+  let contactEvent = null;
   if (updates.recordContact && typeof updates.recordContact === 'object') {
     const rc = updates.recordContact;
     const prevCount = typeof existing.followUpCount === 'number' ? existing.followUpCount : 0;
@@ -491,12 +561,16 @@ function updateLeadCrm(id, updates) {
     const newCount = Math.max(prevCount + 1, stageNum);
     const history = Array.isArray(existing.contactHistory) ? [...existing.contactHistory] : [];
 
-    history.push({
+    contactEvent = {
       date: nowIso,
       stage: stageNum,
       channel: rc.channel || 'whatsapp',
-      preview: String(rc.message || '').trim().slice(0, 140)
-    });
+      preview: String(rc.message || '').trim().slice(0, 140),
+      userId: actor?.id || null,
+      username: actor?.username || null,
+      userName: actor?.fullName || null
+    };
+    history.push(contactEvent);
 
     allowed.firstContactedAt = existing.firstContactedAt || existing.lastContactedAt || nowIso;
     allowed.lastContactedAt = nowIso;
@@ -534,10 +608,18 @@ function updateLeadCrm(id, updates) {
     }
   }
 
+  const onlyClearingUnread =
+    Object.keys(allowed).length === 1 &&
+    allowed.hasUnreadAuditChange === false &&
+    !contactEvent &&
+    !businessInfoChanged;
+
   let updatedLead = {
     ...existing,
     ...allowed,
-    updatedAt: nowIso
+    createdBy: existing.createdBy || null,
+    updatedBy: onlyClearingUnread ? existing.updatedBy || null : actor || existing.updatedBy || null,
+    updatedAt: onlyClearingUnread ? existing.updatedAt || nowIso : nowIso
   };
 
   if (businessInfoChanged) {
@@ -585,21 +667,65 @@ function updateLeadCrm(id, updates) {
       hasUnreadAuditChange:
         typeof allowed.hasUnreadAuditChange === 'boolean'
           ? allowed.hasUnreadAuditChange
-          : Boolean(existing.hasUnreadAuditChange)
+          : Boolean(existing.hasUnreadAuditChange),
+      createdBy: existing.createdBy || null,
+      updatedBy: actor || existing.updatedBy || null
     };
   }
 
-  leads[idx] = updatedLead;
-  saveLeads(leads);
-  return leads[idx];
+  const diff = {};
+  const trackedFields = [
+    'crmStatus',
+    'notes',
+    'nextFollowUpAt',
+    'customPitch',
+    ...editableBusinessFields
+  ];
+  for (const field of trackedFields) {
+    const prevVal = existing[field] ?? '';
+    const nextVal = updatedLead[field] ?? '';
+    if (String(prevVal) !== String(nextVal)) {
+      diff[field] = { before: prevVal, after: nextVal };
+    }
+  }
+  if (contactEvent) {
+    diff.contactRecorded = {
+      stage: contactEvent.stage,
+      channel: contactEvent.channel,
+      preview: contactEvent.preview
+    };
+  }
+
+  runTransaction(db, () => {
+    upsertLeadRow(db, updatedLead);
+    if (!onlyClearingUnread && Object.keys(diff).length > 0) {
+      const actionName = contactEvent
+        ? 'LEAD_CONTACT_RECORDED'
+        : businessInfoChanged
+        ? 'LEAD_EDIT_INFO'
+        : 'LEAD_UPDATE_CRM';
+      recordAuditLog({
+        actor,
+        action: actionName,
+        entityType: 'lead',
+        entityId: updatedLead.id,
+        entityLabel: updatedLead.name,
+        changes: diff,
+        ipAddress
+      });
+    }
+  });
+
+  return updatedLead;
 }
 
 function updateLeadFull(id, freshLeadData, options = {}) {
-  const leads = loadLeads();
-  const idx = leads.findIndex((l) => l.id === id);
-  if (idx === -1) return null;
+  const db = getDb();
+  const existing = loadLeadById(id);
+  if (!existing) return null;
 
-  const existing = leads[idx];
+  const actor = normalizeActor(options.actor);
+  const ipAddress = options.ipAddress || null;
   const nowIso = new Date().toISOString();
   const auditChange = computeAuditChange(existing, freshLeadData, options.source || 'reaudit');
   const prevHistory = Array.isArray(existing.auditHistory) ? [...existing.auditHistory] : [];
@@ -608,7 +734,7 @@ function updateLeadFull(id, freshLeadData, options = {}) {
     ? options.markUnread === true
     : Boolean(existing.hasUnreadAuditChange);
 
-  leads[idx] = {
+  const updated = {
     ...existing,
     ...freshLeadData,
     id: existing.id,
@@ -626,13 +752,33 @@ function updateLeadFull(id, freshLeadData, options = {}) {
     auditHistory,
     lastAuditChange: auditChange || existing.lastAuditChange || null,
     hasUnreadAuditChange,
+    createdBy: existing.createdBy || null,
+    updatedBy: actor || existing.updatedBy || null,
     createdAt: existing.createdAt || nowIso,
     auditedAt: nowIso,
     updatedAt: nowIso
   };
 
-  saveLeads(leads);
-  return leads[idx];
+  runTransaction(db, () => {
+    upsertLeadRow(db, updated);
+    if (actor) {
+      recordAuditLog({
+        actor,
+        action: 'LEAD_REAUDIT',
+        entityType: 'lead',
+        entityId: updated.id,
+        entityLabel: updated.name,
+        changes: {
+          scoreBefore: existing.score || 0,
+          scoreAfter: updated.score || 0,
+          summary: auditChange ? auditChange.summary : 'Sin cambios en auditoría'
+        },
+        ipAddress
+      });
+    }
+  });
+
+  return updated;
 }
 
 function cleanStoredAudit(audit, freeBuilderDomains) {
@@ -768,11 +914,23 @@ function rescoreAndMigrateLeads(options = {}) {
       auditHistory: Array.isArray(lead.auditHistory) ? lead.auditHistory : [],
       lastAuditChange: lead.lastAuditChange || null,
       hasUnreadAuditChange: Boolean(lead.hasUnreadAuditChange),
+      createdBy: lead.createdBy || null,
+      updatedBy: lead.updatedBy || null,
       auditedAt: lead.auditedAt || lead.updatedAt || lead.createdAt || new Date().toISOString()
     };
   });
 
   saveLeads(updatedLeads);
+  if (options.actor) {
+    recordAuditLog({
+      actor: normalizeActor(options.actor),
+      action: 'LEADS_RESCORE',
+      entityType: 'system',
+      entityLabel: `Recálculo de ${updatedLeads.length} prospectos`,
+      changes: { total: updatedLeads.length },
+      ipAddress: options.ipAddress || null
+    });
+  }
   return { total: updatedLeads.length, migrated: updatedLeads.length, leads: updatedLeads };
 }
 
@@ -879,6 +1037,8 @@ function deduplicateStoredLeads() {
       lastAuditChange: primaryBranch.lastAuditChange || crmDonor.lastAuditChange || null,
       hasUnreadAuditChange: group.some((l) => Boolean(l.hasUnreadAuditChange)),
       branches: mergeBranchesLists(primaryBranch, candidateBranches),
+      createdBy: crmDonor.createdBy || primaryBranch.createdBy || null,
+      updatedBy: crmDonor.updatedBy || primaryBranch.updatedBy || null,
       updatedAt: new Date().toISOString()
     };
 
@@ -906,21 +1066,55 @@ function deduplicateStoredLeads() {
   };
 }
 
-function deleteLead(id) {
-  const leads = loadLeads();
-  const filtered = leads.filter((l) => l.id !== id);
-  if (filtered.length === leads.length) return false;
-  saveLeads(filtered);
+function deleteLead(id, options = {}) {
+  const db = getDb();
+  const existing = loadLeadById(id);
+  if (!existing) return false;
+
+  const actor = normalizeActor(options.actor);
+  runTransaction(db, () => {
+    db.prepare('DELETE FROM leads WHERE id = ?').run(String(id));
+    if (actor) {
+      recordAuditLog({
+        actor,
+        action: 'LEAD_DELETE',
+        entityType: 'lead',
+        entityId: String(id),
+        entityLabel: existing.name || String(id),
+        changes: {
+          crmStatus: existing.crmStatus || 'nuevo',
+          city: existing.city || ''
+        },
+        ipAddress: options.ipAddress || null
+      });
+    }
+  });
   return true;
 }
 
-function clearLeads() {
-  saveLeads([]);
+function clearLeads(options = {}) {
+  const db = getDb();
+  const count = getLeadsCount();
+  const actor = normalizeActor(options.actor);
+  runTransaction(db, () => {
+    db.exec('DELETE FROM leads');
+    if (actor) {
+      recordAuditLog({
+        actor,
+        action: 'LEADS_CLEAR',
+        entityType: 'system',
+        entityLabel: `Vaciado total (${count} prospectos)`,
+        changes: { deletedCount: count },
+        ipAddress: options.ipAddress || null
+      });
+    }
+  });
 }
 
 function loadProgress() {
-  ensureDirs();
-  if (!fs.existsSync(PROGRESS_FILE)) {
+  const db = getDb();
+  const row = db.prepare('SELECT payload_json FROM scrape_progress WHERE id = 1').get();
+  if (!row) {
     return {
       query: '',
       location: '',
@@ -931,25 +1125,34 @@ function loadProgress() {
     };
   }
   try {
-    return JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
+    return JSON.parse(row.payload_json);
   } catch (_) {
-    return { query: '', location: '', completedUrls: [], lastIndex: 0, status: 'idle' };
+    return { query: '', location: '', completedUrls: [], lastIndex: 0, status: 'idle', updatedAt: null };
   }
 }
 
 function saveProgress(progress) {
-  atomicWriteJson(PROGRESS_FILE, {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const payload = {
     ...progress,
-    updatedAt: new Date().toISOString()
-  });
+    updatedAt: now
+  };
+  db.prepare(`
+    INSERT INTO scrape_progress (id, payload_json, updated_at)
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      payload_json = excluded.payload_json,
+      updated_at = excluded.updated_at
+  `).run(JSON.stringify(payload), now);
 }
 
 module.exports = {
   ROOT_DIR,
   DATA_DIR,
   OUTPUT_DIR,
-  LEADS_FILE,
-  PROGRESS_FILE,
+  LEADS_FILE: LEGACY_LEADS_FILE,
+  PROGRESS_FILE: LEGACY_PROGRESS_FILE,
   LOG_FILE,
   ensureDirs,
   logMessage,
@@ -962,7 +1165,9 @@ module.exports = {
   getDefaultFollowUpDays: getDefaultFollowUpBusinessDays,
   addBusinessDays,
   nextBusinessDay,
+  getLeadsCount,
   loadLeads,
+  loadLeadById,
   saveLeads,
   computeAuditChange,
   upsertLead,
@@ -974,5 +1179,8 @@ module.exports = {
   deleteLead,
   clearLeads,
   loadProgress,
-  saveProgress
+  saveProgress,
+  recordAuditLog,
+  listAuditLogs,
+  createWalSnapshot
 };

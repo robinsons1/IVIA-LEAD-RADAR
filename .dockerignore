@@ -1,0 +1,14 @@
+node_modules
+.git
+.gitignore
+.env
+.env.local
+data/*.sqlite
+data/*.sqlite-*
+data/snapshots
+output/*.xlsx
+output/*.csv
+output/*.log
+*.bat
+.agents
+skills-lock.json

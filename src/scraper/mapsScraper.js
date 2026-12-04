@@ -16,7 +16,8 @@ let activeJob = {
   totalTarget: 0,
   processed: 0,
   foundCount: 0,
-  startedAt: null
+  startedAt: null,
+  startedBy: null
 };
 
 function getJobStatus() {
@@ -57,8 +58,10 @@ async function runLeadPipeline(options = {}, onEvent = null) {
   const location = (options.location || 'Bogotá, Colombia').trim();
   const maxResults = Math.max(1, Math.min(200, Number(options.maxResults) || 20));
   const auditWebsites = options.auditWebsites !== false;
-  const headless = options.headless !== false;
+  const headless = process.env.FORCE_HEADLESS === 'true' ? true : options.headless !== false;
   const resume = Boolean(options.resume);
+  const actor = options.actor || null;
+  const ipAddress = options.ipAddress || null;
 
   const searchQuery = `${query} en ${location}`;
 
@@ -70,7 +73,14 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     totalTarget: maxResults,
     processed: 0,
     foundCount: 0,
-    startedAt: new Date().toISOString()
+    startedAt: new Date().toISOString(),
+    startedBy: actor
+      ? {
+          id: actor.id || null,
+          username: actor.username || 'sistema',
+          fullName: actor.fullName || actor.username || 'Sistema'
+        }
+      : null
   };
 
   const emit = (payload) => {
@@ -106,14 +116,23 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     logMessage('info', `Iniciando navegador Playwright para buscar: "${searchQuery}" (Meta: ${maxResults} prospectos)`, emit);
     emit({ type: 'status', status: 'running', job: getJobStatus() });
 
-    const launchArgs = ['--disable-blink-features=AutomationControlled', '--no-sandbox'];
+    const launchArgs = [
+      '--disable-blink-features=AutomationControlled',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-default-apps',
+      '--no-first-run'
+    ];
     try {
-      browser = await chromium.launch({ channel: 'chrome', headless, args: launchArgs });
+      browser = await chromium.launch({ headless, args: launchArgs });
     } catch (_) {
       try {
-        browser = await chromium.launch({ channel: 'msedge', headless, args: launchArgs });
+        browser = await chromium.launch({ channel: 'chrome', headless, args: launchArgs });
       } catch (__) {
-        browser = await chromium.launch({ headless, args: launchArgs });
+        browser = await chromium.launch({ channel: 'msedge', headless, args: launchArgs });
       }
     }
 
@@ -310,7 +329,9 @@ async function runLeadPipeline(options = {}, onEvent = null) {
 
         const { lead: savedLead, isNew, auditChange, mergedBranch } = upsertLead(fullLead, {
           source: 'scrape',
-          markUnread: true
+          markUnread: true,
+          actor,
+          ipAddress
         });
         results.push(savedLead);
 
@@ -375,6 +396,7 @@ async function runLeadPipeline(options = {}, onEvent = null) {
       await browser.close().catch(() => {});
     }
     activeJob.running = false;
+    activeJob.startedBy = null;
     emit({ type: 'status', status: 'idle', job: getJobStatus() });
   }
 }

@@ -10,6 +10,37 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
+  <!-- ══ PANTALLA DE ACCESO (LOGIN PROPIO) ══ -->
+  <section class="login-screen" id="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo">
+          <span class="brand-dot"></span>
+          <span class="brand-name" style="color:#0f172a;">IVIA</span>
+          <span class="brand-tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">CRM &amp; LEAD RADAR</span>
+        </div>
+        <p class="login-subtitle">Acceso privado al panel comercial y auditoría de prospectos · Ingversia</p>
+      </div>
+
+      <form id="login-form" class="login-form">
+        <div class="form-field">
+          <label for="login-username">Usuario</label>
+          <input type="text" id="login-username" autocomplete="username" placeholder="Ej. robinson" required />
+        </div>
+        <div class="form-field">
+          <label for="login-password">Contraseña</label>
+          <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <div class="login-error hidden" id="login-error"></div>
+        <button type="submit" class="btn btn-primary btn-lg login-submit" id="btn-login-submit">
+          Ingresar al CRM
+        </button>
+      </form>
+      <p class="login-footnote">Cada acción queda registrada con tu perfil de usuario.</p>
+    </div>
+  </section>
+
+  <div id="app-shell" class="hidden">
   <!-- ══ NAVBAR EJECUTIVA IVIA ══ -->
   <header class="topbar">
     <div class="topbar-inner">
@@ -33,21 +64,38 @@
           <span>Auditar 1 Web</span>
         </button>
 
-        <a href="/api/export/xlsx" class="btn btn-emerald" title="Descargar base de datos en formato Excel (.xlsx)">
+        <a href="/api/export/xlsx" id="btn-export-xlsx" class="btn btn-emerald" title="Descargar base de datos en formato Excel (.xlsx)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>Exportar Excel (.xlsx)</span>
         </a>
 
-        <a href="/api/export/csv" class="btn btn-outline" title="Descargar en formato CSV">
+        <a href="/api/export/csv" id="btn-export-csv" class="btn btn-outline" title="Descargar en formato CSV">
           <span>CSV</span>
         </a>
+
+        <button type="button" class="btn btn-outline hidden" id="btn-open-admin" title="Crear perfiles y ver bitácora de cambios">
+          👥 Usuarios y Actividad
+        </button>
+
+        <div class="user-session-chip" id="user-session-badge">
+          <span id="user-session-name">Usuario</span>
+          <span class="user-role-pill" id="user-session-role">Rol</span>
+        </div>
+
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-password" title="Cambiar mi contraseña">
+          🔑 Clave
+        </button>
+
+        <button type="button" class="btn btn-outline btn-sm" id="btn-logout" title="Cerrar sesión">
+          Salir
+        </button>
       </div>
     </div>
   </header>
 
   <main class="container">
     <!-- ══ PANEL 1: BUSCADOR DE PROSPECTOS + PLANTILLAS DE NICHOS ══ -->
-    <section class="search-panel card">
+    <section class="search-panel card" id="scrape-panel">
       <div class="search-panel-header">
         <div>
           <h2>Descubrir y Auditar Clientes Potenciales en Google Maps</h2>
@@ -81,7 +129,9 @@
           <label for="input-limit">Máx. Negocios</label>
           <select id="input-limit">
             <option value="5">5 (Prueba rápida)</option>
+            <option value="10">10 prospectos</option>
             <option value="15" selected>15 prospectos</option>
+            <option value="20">20 prospectos</option>
             <option value="30">30 prospectos</option>
             <option value="50">50 prospectos</option>
             <option value="100">100 prospectos</option>
@@ -93,7 +143,7 @@
             <input type="checkbox" id="input-audit" checked />
             <span>Auditoría profunda (SSL, MX, Correos, WhatsApp)</span>
           </label>
-          <label class="checkbox-label" title="Desmarca esta opción si quieres ver la ventana de Chromium navegando en vivo">
+          <label class="checkbox-label" id="option-headless-wrap" title="Desmarca esta opción si quieres ver la ventana de Chromium navegando en vivo">
             <input type="checkbox" id="input-headless" checked />
             <span>Modo silencioso en segundo plano (Headless)</span>
           </label>
@@ -346,6 +396,7 @@
         <div class="audit-summary-grid" id="modal-audit-grid"></div>
         <div class="modal-pain-tags" id="modal-pain-tags"></div>
         <div class="audit-history-box hidden" id="modal-audit-history"></div>
+        <div class="audit-history-box hidden" id="modal-lead-activity"></div>
 
         <!-- Sección de Pitch y Recordatorio (2 contactos) -->
         <div class="modal-pitch-section" id="modal-pitch-section">
@@ -467,6 +518,143 @@
       </form>
     </div>
   </div>
+
+  <!-- ══ MODAL ADMIN: PERFILES DE ACCESO Y BITÁCORA DE CAMBIOS ══ -->
+  <div class="modal-backdrop hidden" id="admin-modal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Administración &amp; Auditoría</span>
+          <h3>Perfiles de Acceso y Registro de Cambios</h3>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-admin-modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="admin-tabs">
+          <button type="button" class="admin-tab active" data-admin-tab="users">👥 Perfiles de Usuario</button>
+          <button type="button" class="admin-tab" data-admin-tab="logs">🧾 Bitácora de Actividad</button>
+        </div>
+
+        <!-- TAB 1: USUARIOS -->
+        <div id="admin-tab-users">
+          <form id="create-user-form" class="admin-user-form">
+            <div class="form-field">
+              <label for="new-user-fullname">Nombre completo *</label>
+              <input type="text" id="new-user-fullname" placeholder="Ej. Laura Gómez" required />
+            </div>
+            <div class="form-field">
+              <label for="new-user-username">Usuario *</label>
+              <input type="text" id="new-user-username" placeholder="Ej. laura" required />
+            </div>
+            <div class="form-field">
+              <label for="new-user-password">Contraseña inicial *</label>
+              <input type="password" id="new-user-password" placeholder="Mín. 6 caracteres" minlength="6" required />
+            </div>
+            <div class="form-field">
+              <label for="new-user-role">Rol</label>
+              <select id="new-user-role">
+                <option value="operador">Operador (CRM + máx. 20 búsquedas + Exportar)</option>
+                <option value="visor">Visor (Solo lectura)</option>
+                <option value="admin">Administrador (Control total)</option>
+              </select>
+            </div>
+            <div class="form-field admin-form-submit">
+              <button type="submit" class="btn btn-primary" id="btn-create-user">+ Crear Perfil</button>
+            </div>
+          </form>
+
+          <div class="table-responsive" style="margin-top:1rem;">
+            <table class="leads-table admin-table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Usuario</th>
+                  <th>Rol</th>
+                  <th>Estado</th>
+                  <th>Último acceso</th>
+                  <th style="text-align:right;">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: BITÁCORA DE AUDITORÍA -->
+        <div id="admin-tab-logs" class="hidden">
+          <div class="audit-filters-bar">
+            <select id="audit-filter-user" class="toolbar-select">
+              <option value="">Todos los usuarios</option>
+            </select>
+            <select id="audit-filter-action" class="toolbar-select">
+              <option value="">Todas las acciones</option>
+              <option value="LEAD_UPDATE_CRM">Cambios CRM</option>
+              <option value="LEAD_CONTACT_RECORDED">Contactos WhatsApp / Email</option>
+              <option value="LEAD_EDIT_INFO">Edición datos negocio</option>
+              <option value="LEAD_CREATE">Prospecto creado</option>
+              <option value="LEAD_REAUDIT">Re-auditoría web</option>
+              <option value="LEAD_DELETE">Eliminación prospecto</option>
+              <option value="SCRAPE_START">Búsqueda Maps iniciada</option>
+              <option value="EXPORT_XLSX">Exportación Excel</option>
+              <option value="EXPORT_CSV">Exportación CSV</option>
+              <option value="LOGIN">Inicios de sesión</option>
+              <option value="USER_CREATE">Creación de perfiles</option>
+              <option value="USER_UPDATE">Edición de perfiles</option>
+            </select>
+            <input type="text" id="audit-filter-search" class="audit-search-input" placeholder="Buscar negocio, usuario o detalle..." />
+            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-audit-logs">🔄 Actualizar</button>
+          </div>
+
+          <div class="table-responsive" style="margin-top:0.85rem; max-height:420px; overflow-y:auto;">
+            <table class="leads-table admin-table">
+              <thead>
+                <tr>
+                  <th>Fecha / Hora</th>
+                  <th>Usuario</th>
+                  <th>Acción</th>
+                  <th>Negocio / Objetivo</th>
+                  <th>Detalle del cambio</th>
+                </tr>
+              </thead>
+              <tbody id="admin-audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ MODAL CAMBIAR MI CONTRASEÑA ══ -->
+  <div class="modal-backdrop hidden" id="password-modal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Seguridad de Cuenta</span>
+          <h3>Cambiar Mi Contraseña</h3>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-password-modal">&times;</button>
+      </div>
+      <form id="password-form" class="modal-body">
+        <div class="form-field">
+          <label for="pwd-current">Contraseña actual *</label>
+          <input type="password" id="pwd-current" required />
+        </div>
+        <div class="form-field">
+          <label for="pwd-new">Nueva contraseña (mín. 6 caracteres) *</label>
+          <input type="password" id="pwd-new" minlength="6" required />
+        </div>
+        <div class="form-field">
+          <label for="pwd-confirm">Confirmar nueva contraseña *</label>
+          <input type="password" id="pwd-confirm" minlength="6" required />
+        </div>
+        <div class="modal-footer" style="padding: 1rem 0 0; border: none;">
+          <button type="submit" class="btn btn-primary" id="btn-submit-password">Actualizar Contraseña</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  </div> <!-- /#app-shell -->
 
   <div class="toast-stack" id="toast-stack"></div>
 

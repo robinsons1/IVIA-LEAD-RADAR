@@ -1975,8 +1975,79 @@ code {
 
 .admin-users-table td:nth-child(4),
 .admin-users-table td:nth-child(5),
-.admin-users-table td:nth-child(6) {
+.admin-users-table td:nth-child(7) {
   white-space: nowrap;
+}
+
+.admin-users-table td:nth-child(6) {
+  min-width: 210px;
+}
+
+.user-activity-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.user-activity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--slate-700);
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.user-last-action {
+  font-size: 0.71rem;
+  color: var(--slate-500);
+  margin-top: 0.25rem;
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audit-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.audit-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--slate-700);
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem;
+}
+
+.audit-lead-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--blue-600);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(37, 99, 235, 0.35);
+}
+
+.audit-lead-link:hover {
+  color: var(--blue-700);
 }
 
 .admin-audit-table td {

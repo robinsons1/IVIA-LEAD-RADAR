@@ -44,7 +44,8 @@ function initSchema(db) {
       created_by TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      last_login_at TEXT
+      last_login_at TEXT,
+      last_seen_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -122,6 +123,14 @@ function initSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_templates_owner ON message_templates(owner_user_id);
   `);
+
+  const userColumns = db.prepare('PRAGMA table_info(users)').all();
+  if (!userColumns.some((col) => col.name === 'last_seen_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT;');
+    db.exec(
+      'UPDATE users SET last_seen_at = last_login_at WHERE last_seen_at IS NULL AND last_login_at IS NOT NULL;'
+    );
+  }
 }
 
 function runTransaction(db, fn) {
@@ -357,6 +366,7 @@ function listAuditLogs({
   action = '',
   entityId = '',
   search = '',
+  since = '',
   limit = 100,
   offset = 0
 } = {}) {
@@ -375,6 +385,10 @@ function listAuditLogs({
   if (entityId) {
     clauses.push('entity_id = ?');
     params.push(String(entityId));
+  }
+  if (since && String(since).trim()) {
+    clauses.push('created_at >= ?');
+    params.push(String(since).trim());
   }
   if (search) {
     const term = `%${String(search).trim()}%`;

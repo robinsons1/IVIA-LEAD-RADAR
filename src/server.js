@@ -33,12 +33,15 @@ const {
   getPrimaryAdminUser,
   authenticateUser,
   getSessionFromRequest,
+  touchUserLastSeen,
+  recordCrmAccessIfDue,
   revokeSessionFromRequest,
   setSessionCookie,
   clearSessionCookie,
   requireAuth,
   requireRole,
   listUsers,
+  listUsersWithActivity,
   createUser,
   updateUser,
   changeOwnPassword
@@ -276,9 +279,14 @@ app.get('/api/auth/me', (req, res) => {
   if (!session) {
     return res.status(401).json({ error: 'No autenticado.' });
   }
+  const lastSeenAt = touchUserLastSeen(session.user.id, { minIntervalMs: 0 });
+  recordCrmAccessIfDue(session.user, getClientIp(req));
   return res.json({
     ok: true,
-    user: session.user,
+    user: {
+      ...session.user,
+      lastSeenAt: lastSeenAt || session.user.lastSeenAt
+    },
     limits: getUserLimits(session.user)
   });
 });
@@ -488,7 +496,21 @@ app.post('/api/scrape/start', requireRole('admin', 'operador'), (req, res) => {
       ipAddress
     },
     (event) => broadcastEvent(event)
-  ).catch((err) => {
+  )
+    .then((results) => {
+      recordAuditLog({
+        actor: req.user,
+        action: 'SCRAPE_COMPLETE',
+        entityType: 'scrape',
+        entityLabel: `${String(query).trim()} en ${String(location).trim()}`,
+        changes: {
+          totalAnalizados: Array.isArray(results) ? results.length : 0,
+          maxResults: requestedLimit
+        },
+        ipAddress
+      });
+    })
+    .catch((err) => {
     broadcastEvent({
       type: 'log',
       level: 'error',
@@ -765,7 +787,7 @@ app.delete('/api/templates/:id', requireRole('admin', 'operador'), (req, res) =>
 // ══════════════════════════════════════════════════════════════════════════════
 
 app.get('/api/admin/users', requireRole('admin'), (req, res) => {
-  res.json({ ok: true, users: listUsers() });
+  res.json({ ok: true, users: listUsersWithActivity() });
 });
 
 app.post('/api/admin/users', requireRole('admin'), (req, res) => {
@@ -787,12 +809,13 @@ app.patch('/api/admin/users/:id', requireRole('admin'), (req, res) => {
 });
 
 app.get('/api/admin/audit-logs', requireRole('admin'), (req, res) => {
-  const { userId = '', action = '', entityId = '', search = '', limit = '120', offset = '0' } = req.query;
+  const { userId = '', action = '', entityId = '', search = '', since = '', limit = '120', offset = '0' } = req.query;
   const result = listAuditLogs({
     userId,
     action,
     entityId,
     search,
+    since,
     limit: Number(limit) || 120,
     offset: Number(offset) || 0
   });

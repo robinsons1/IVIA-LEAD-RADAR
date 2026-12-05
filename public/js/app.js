@@ -177,9 +177,11 @@ const els = {
   newUserRole: document.getElementById('new-user-role'),
   adminUsersTbody: document.getElementById('admin-users-tbody'),
   auditFilterUser: document.getElementById('audit-filter-user'),
+  auditFilterPeriod: document.getElementById('audit-filter-period'),
   auditFilterAction: document.getElementById('audit-filter-action'),
   auditFilterSearch: document.getElementById('audit-filter-search'),
   btnRefreshAuditLogs: document.getElementById('btn-refresh-audit-logs'),
+  adminAuditSummary: document.getElementById('admin-audit-summary'),
   adminAuditTbody: document.getElementById('admin-audit-tbody'),
   // Modal Password
   passwordModal: document.getElementById('password-modal'),
@@ -2074,6 +2076,7 @@ els.singleForm.addEventListener('submit', async (e) => {
 
 const ACTION_LABELS = {
   LOGIN: '🔑 Inicio de sesión',
+  CRM_ACCESS: '🟢 Ingreso al CRM',
   LOGOUT: '🚪 Cierre de sesión',
   USER_CREATE: '👤 Perfil creado',
   USER_UPDATE: '✏️ Perfil actualizado',
@@ -2081,6 +2084,7 @@ const ACTION_LABELS = {
   USER_ENABLE: '✅ Perfil reactivado',
   PASSWORD_CHANGE: '🔐 Cambio de contraseña',
   SCRAPE_START: '🔎 Búsqueda Maps',
+  SCRAPE_COMPLETE: '✅ Búsqueda finalizada',
   SCRAPE_STOP: '⏹️ Búsqueda detenida',
   LEAD_CREATE: '➕ Prospecto nuevo',
   LEAD_UPDATE_CRM: '📝 Cambio CRM / Nota',
@@ -2131,10 +2135,38 @@ function formatAuditChangesHtml(changes) {
     mapsUrl: 'Maps',
     fullName: 'Nombre',
     role: 'Rol',
-    isActive: 'Activo'
+    isActive: 'Activo',
+    summary: 'Resultado',
+    auditSummary: 'Auditoría',
+    maxResults: 'Meta',
+    auditWebsites: 'Auditar web',
+    totalAnalizados: 'Analizados',
+    source: 'Origen',
+    exportedLeads: 'Exportados',
+    score: 'Score',
+    mergedBranch: 'Sede consolidada'
   };
+  const sourceLabels = {
+    scrape: 'Búsqueda Maps',
+    manual: 'Auditoría manual',
+    reaudit: 'Re-auditoría web'
+  };
+
   const pills = [];
+  if ('scoreBefore' in changes && 'scoreAfter' in changes) {
+    pills.push(
+      `<span class="audit-diff-pill"><strong>Score:</strong> ${escapeHtml(changes.scoreBefore)} → ${escapeHtml(changes.scoreAfter)}</span>`
+    );
+  }
+
   for (const [key, val] of Object.entries(changes)) {
+    if ((key === 'scoreBefore' || key === 'scoreAfter') && 'scoreBefore' in changes && 'scoreAfter' in changes) {
+      continue;
+    }
+    if (key === 'detalle') {
+      pills.push(`<span class="audit-diff-pill">${escapeHtml(String(val))}</span>`);
+      continue;
+    }
     const label = fieldLabels[key] || key;
     if (val && typeof val === 'object' && ('before' in val || 'after' in val)) {
       const beforeTxt = String(val.before ?? '—').slice(0, 35) || 'vacío';
@@ -2142,6 +2174,10 @@ function formatAuditChangesHtml(changes) {
       pills.push(`<span class="audit-diff-pill"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(beforeTxt)} → ${escapeHtml(afterTxt)}</span>`);
     } else if (key === 'contactRecorded' && val && typeof val === 'object') {
       pills.push(`<span class="audit-diff-pill"><strong>${escapeHtml(val.channel || 'WA')} etapa ${escapeHtml(val.stage)}:</strong> ${escapeHtml((val.preview || '').slice(0, 50))}</span>`);
+    } else if (key === 'auditWebsites' || key === 'mergedBranch') {
+      pills.push(`<span class="audit-diff-pill"><strong>${escapeHtml(label)}:</strong> ${val ? 'Sí' : 'No'}</span>`);
+    } else if (key === 'source') {
+      pills.push(`<span class="audit-diff-pill"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(sourceLabels[val] || String(val))}</span>`);
     } else {
       pills.push(`<span class="audit-diff-pill"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(typeof val === 'object' ? JSON.stringify(val) : String(val))}</span>`);
     }
@@ -2337,6 +2373,16 @@ function applySessionUI() {
   loadMyTemplates();
 }
 
+let lastPresencePingAt = Date.now();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !currentUser) return;
+  const now = Date.now();
+  if (now - lastPresencePingAt < 2 * 60 * 1000) return;
+  lastPresencePingAt = now;
+  fetch('/api/auth/me', { credentials: 'same-origin' }).catch(() => {});
+});
+
 async function bootstrapSession() {
   try {
     const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
@@ -2444,6 +2490,64 @@ els.passwordForm?.addEventListener('submit', async (e) => {
   showToast({ title: '✅ Contraseña actualizada', message: 'Tu nueva clave ya está activa.', variant: 'success' });
 });
 
+function formatUserActivityCellHtml(user) {
+  const act = user?.activity || {};
+  const chips = [];
+  if (act.messagesSent > 0) {
+    chips.push(`<span class="user-activity-chip" title="Mensajes enviados por WhatsApp o Correo">💬 ${act.messagesSent} msg</span>`);
+  }
+  if (act.crmUpdates > 0) {
+    chips.push(`<span class="user-activity-chip" title="Cambios de estado, notas o datos del negocio">📝 ${act.crmUpdates} CRM</span>`);
+  }
+  if (act.reaudits > 0) {
+    chips.push(`<span class="user-activity-chip" title="Re-auditorías web ejecutadas">🌐 ${act.reaudits} reaud.</span>`);
+  }
+  if (act.searches > 0) {
+    chips.push(`<span class="user-activity-chip" title="Búsquedas de prospectos en Google Maps">🔎 ${act.searches} búsq.</span>`);
+  }
+  if (act.crmVisits > 0) {
+    chips.push(`<span class="user-activity-chip" title="Ingresos al CRM">🟢 ${act.crmVisits} ingr.</span>`);
+  }
+
+  const chipsHtml =
+    chips.length > 0
+      ? `<div class="user-activity-chips">${chips.join('')}</div>`
+      : '<span style="color:#94a3b8;font-size:0.74rem;">Sin actividad registrada</span>';
+
+  let lastHtml = '';
+  if (act.lastAction) {
+    const label = ACTION_LABELS[act.lastAction.action] || act.lastAction.action;
+    const target = act.lastAction.entityLabel ? ` · ${act.lastAction.entityLabel}` : '';
+    const line = `Últ.: ${label}${target}`;
+    lastHtml = `<div class="user-last-action" title="${escapeHtml(`${line} (${formatDateTimeCO(act.lastAction.createdAt)})`)}">${escapeHtml(line)}</div>`;
+  }
+
+  return `${chipsHtml}${lastHtml}`;
+}
+
+function getAuditPeriodSinceIso(period) {
+  if (!period || period === 'all') return '';
+  if (period === 'today') {
+    const todayCo = getColombiaTodayStr();
+    return new Date(`${todayCo}T00:00:00-05:00`).toISOString();
+  }
+  const days = period === '7d' ? 7 : period === '30d' ? 30 : 0;
+  if (!days) return '';
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function openUserActivityLog(userId) {
+  document.querySelectorAll('.admin-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.adminTab === 'logs');
+  });
+  els.adminTabUsers?.classList.add('hidden');
+  els.adminTabLogs?.classList.remove('hidden');
+  if (els.auditFilterUser) els.auditFilterUser.value = String(userId || '');
+  if (els.auditFilterAction) els.auditFilterAction.value = '';
+  if (els.auditFilterSearch) els.auditFilterSearch.value = '';
+  loadAuditLogs();
+}
+
 // Panel Admin (Perfiles & Bitácora)
 async function loadAdminUsers() {
   const res = await apiFetch('/api/admin/users');
@@ -2480,8 +2584,14 @@ async function loadAdminUsers() {
               ${u.isActive ? 'Activo' : 'Desactivado'}
             </span>
           </td>
-          <td>${escapeHtml(formatDateTimeCO(u.lastLoginAt))}</td>
+          <td title="${
+            u.lastLoginAt
+              ? escapeHtml(`Último inicio de sesión: ${formatDateTimeCO(u.lastLoginAt)}`)
+              : ''
+          }">${escapeHtml(formatDateTimeCO(u.lastSeenAt || u.lastLoginAt))}</td>
+          <td>${formatUserActivityCellHtml(u)}</td>
           <td style="text-align:right;white-space:nowrap;">
+            <button type="button" class="btn btn-light-outline btn-sm" data-admin-view-activity="${escapeHtml(u.id)}" title="Ver historial detallado de este usuario">📋 Actividad</button>
             <button type="button" class="btn btn-light-outline btn-sm" data-admin-reset-pwd="${escapeHtml(u.id)}">🔑 Clave</button>
             ${
               !isSelf
@@ -2502,6 +2612,8 @@ async function loadAuditLogs() {
   if (els.auditFilterUser.value) params.set('userId', els.auditFilterUser.value);
   if (els.auditFilterAction.value) params.set('action', els.auditFilterAction.value);
   if (els.auditFilterSearch.value.trim()) params.set('search', els.auditFilterSearch.value.trim());
+  const sinceIso = getAuditPeriodSinceIso(els.auditFilterPeriod?.value || 'all');
+  if (sinceIso) params.set('since', sinceIso);
   params.set('limit', '150');
 
   const res = await apiFetch(`/api/admin/audit-logs?${params.toString()}`);
@@ -2509,20 +2621,51 @@ async function loadAuditLogs() {
   const data = await res.json();
   const logs = data.logs || [];
 
+  if (els.adminAuditSummary) {
+    if (logs.length === 0) {
+      els.adminAuditSummary.classList.add('hidden');
+      els.adminAuditSummary.innerHTML = '';
+    } else {
+      const visits = logs.filter((l) => l.action === 'CRM_ACCESS' || l.action === 'LOGIN').length;
+      const messages = logs.filter((l) => l.action === 'LEAD_CONTACT_RECORDED').length;
+      const crmChanges = logs.filter((l) => l.action === 'LEAD_UPDATE_CRM' || l.action === 'LEAD_EDIT_INFO').length;
+      const reaudits = logs.filter((l) => l.action === 'LEAD_REAUDIT').length;
+      const searches = logs.filter((l) => l.action === 'SCRAPE_START').length;
+      const totalLabel = data.total > logs.length ? `${logs.length} de ${data.total}` : `${logs.length}`;
+      els.adminAuditSummary.innerHTML = [
+        `<span class="audit-summary-pill">Mostrando: <strong>${escapeHtml(totalLabel)}</strong></span>`,
+        `<span class="audit-summary-pill">🟢 Ingresos: <strong>${visits}</strong></span>`,
+        `<span class="audit-summary-pill">💬 Mensajes: <strong>${messages}</strong></span>`,
+        `<span class="audit-summary-pill">📝 Cambios CRM: <strong>${crmChanges}</strong></span>`,
+        `<span class="audit-summary-pill">🌐 Re-auditorías: <strong>${reaudits}</strong></span>`,
+        `<span class="audit-summary-pill">🔎 Búsquedas: <strong>${searches}</strong></span>`
+      ].join('');
+      els.adminAuditSummary.classList.remove('hidden');
+    }
+  }
+
   if (logs.length === 0) {
     els.adminAuditTbody.innerHTML = '<tr><td colspan="5" class="empty-state">Sin eventos registrados con estos filtros.</td></tr>';
     return;
   }
 
+  const leadIdsSet = new Set(allLeads.map((l) => l.id));
+
   els.adminAuditTbody.innerHTML = logs
     .map((log) => {
       const actionLabel = ACTION_LABELS[log.action] || log.action;
+      const targetText = log.entityLabel || log.entityId || '—';
+      const canOpenLead =
+        log.entityType === 'lead' && log.entityId && leadIdsSet.has(log.entityId);
+      const targetHtml = canOpenLead
+        ? `<button type="button" class="audit-lead-link" data-audit-open-lead="${escapeHtml(log.entityId)}">${escapeHtml(targetText)}</button>`
+        : escapeHtml(targetText);
       return `
         <tr>
           <td style="white-space:nowrap;">${escapeHtml(formatDateTimeCO(log.createdAt))}</td>
           <td><strong>${escapeHtml(log.userFullName)}</strong><br/><span style="color:#64748b;">@${escapeHtml(log.username)}</span></td>
           <td>${escapeHtml(actionLabel)}</td>
-          <td>${escapeHtml(log.entityLabel || log.entityId || '—')}</td>
+          <td>${targetHtml}</td>
           <td>${formatAuditChangesHtml(log.changes)}</td>
         </tr>
       `;
@@ -2776,6 +2919,12 @@ els.adminUsersTbody?.addEventListener('change', async (e) => {
 });
 
 els.adminUsersTbody?.addEventListener('click', async (e) => {
+  const activityBtn = e.target.closest('button[data-admin-view-activity]');
+  if (activityBtn) {
+    openUserActivityLog(activityBtn.dataset.adminViewActivity);
+    return;
+  }
+
   const toggleBtn = e.target.closest('button[data-admin-toggle]');
   if (toggleBtn) {
     const userId = toggleBtn.dataset.adminToggle;
@@ -2819,8 +2968,16 @@ els.adminUsersTbody?.addEventListener('click', async (e) => {
 });
 
 els.auditFilterUser?.addEventListener('change', loadAuditLogs);
+els.auditFilterPeriod?.addEventListener('change', loadAuditLogs);
 els.auditFilterAction?.addEventListener('change', loadAuditLogs);
 els.auditFilterSearch?.addEventListener('input', loadAuditLogs);
 els.btnRefreshAuditLogs?.addEventListener('click', loadAuditLogs);
+
+els.adminAuditTbody?.addEventListener('click', (e) => {
+  const openBtn = e.target.closest('button[data-audit-open-lead]');
+  if (!openBtn) return;
+  const leadId = openBtn.dataset.auditOpenLead;
+  if (leadId) openPitchModal(leadId);
+});
 
 bootstrapSession();

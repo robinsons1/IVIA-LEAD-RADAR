@@ -461,7 +461,7 @@
           <div class="card admin-view-card">
             <div class="admin-tabs">
               <button type="button" class="admin-tab active" data-admin-tab="users">👥 Perfiles del equipo</button>
-              <button type="button" class="admin-tab" data-admin-tab="logs">🧾 Bitácora de cambios</button>
+              <button type="button" class="admin-tab" data-admin-tab="logs">🧾 Actividad y bitácora</button>
             </div>
 
             <!-- TAB 1: USUARIOS -->
@@ -500,7 +500,8 @@
                       <th>Usuario</th>
                       <th>Rol</th>
                       <th>Estado</th>
-                      <th>Último acceso</th>
+                      <th>Último ingreso</th>
+                      <th>Actividad</th>
                       <th style="text-align:right;">Acciones</th>
                     </tr>
                   </thead>
@@ -515,18 +516,28 @@
                 <select id="audit-filter-user" class="toolbar-select">
                   <option value="">Todos los usuarios</option>
                 </select>
+                <select id="audit-filter-period" class="toolbar-select">
+                  <option value="all">Todo el historial</option>
+                  <option value="today">Hoy</option>
+                  <option value="7d">Últimos 7 días</option>
+                  <option value="30d">Últimos 30 días</option>
+                </select>
                 <select id="audit-filter-action" class="toolbar-select">
                   <option value="">Todas las acciones</option>
-                  <option value="LEAD_UPDATE_CRM">Cambios CRM</option>
-                  <option value="LEAD_CONTACT_RECORDED">Contactos WhatsApp / Email</option>
-                  <option value="LEAD_EDIT_INFO">Edición datos negocio</option>
-                  <option value="LEAD_CREATE">Prospecto creado</option>
-                  <option value="LEAD_REAUDIT">Re-auditoría web</option>
-                  <option value="LEAD_DELETE">Eliminación prospecto</option>
-                  <option value="SCRAPE_START">Búsqueda Maps iniciada</option>
+                  <option value="CRM_ACCESS">Ingresos al CRM</option>
+                  <option value="LOGIN">Inicios de sesión</option>
+                  <option value="LEAD_CONTACT_RECORDED">Mensajes / Contactos enviados</option>
+                  <option value="LEAD_UPDATE_CRM">Cambios de estado / Notas CRM</option>
+                  <option value="LEAD_REAUDIT">Re-auditorías web</option>
+                  <option value="LEAD_EDIT_INFO">Edición datos de negocio</option>
+                  <option value="SCRAPE_START">Búsquedas de prospectos iniciadas</option>
+                  <option value="SCRAPE_COMPLETE">Búsquedas finalizadas</option>
+                  <option value="SCRAPE_STOP">Búsquedas detenidas</option>
+                  <option value="LEAD_CREATE">Prospectos creados</option>
+                  <option value="LEAD_DELETE">Eliminación prospectos</option>
+                  <option value="TEMPLATE_CREATE">Plantillas creadas</option>
                   <option value="EXPORT_XLSX">Exportación Excel</option>
                   <option value="EXPORT_CSV">Exportación CSV</option>
-                  <option value="LOGIN">Inicios de sesión</option>
                   <option value="USER_CREATE">Creación de perfiles</option>
                   <option value="USER_UPDATE">Edición de perfiles</option>
                   <option value="HISTORY_BACKFILL">Asignación histórica</option>
@@ -534,6 +545,7 @@
                 <input type="text" id="audit-filter-search" class="audit-search-input" placeholder="Buscar negocio, usuario o detalle..." />
                 <button type="button" class="btn btn-light-outline btn-sm" id="btn-refresh-audit-logs">🔄 Actualizar</button>
               </div>
+              <div id="admin-audit-summary" class="audit-summary-strip hidden"></div>
 
               <div class="table-responsive" style="margin-top:0.85rem; max-height:540px; overflow-y:auto;">
                 <table class="admin-table admin-audit-table">

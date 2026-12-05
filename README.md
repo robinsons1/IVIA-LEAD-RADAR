@@ -1,41 +1,55 @@
-# IVIA Lead Radar — Buscador y Auditor de Clientes Potenciales
+# IVIA Lead Radar — CRM Multiusuario y Motor de Prospección
 
-Herramienta local de prospección y auditoría digital diseñada para **IVIA (`ivia.ingversia.com`)**.
+Plataforma comercial de prospección, auditoría técnica digital y seguimiento CRM diseñada para **IVIA (`https://ivia.ingversia.com`)**.
 
-## 🛠️ Herramientas Gratuitas Integradas
-- **Playwright + Google Chrome**: Extracción automatizada desde Google Maps sin pagar Google Places API.
-- **Cheerio + Fetch HTTP/TLS**: Auditoría técnica de sitios web (estado HTTP, certificado SSL, velocidad, adaptación móvil, extracción de correos `@gmail` vs corporativos y detección de botón de WhatsApp).
-- **DNS MX Inspector (`node:dns`)**: Verificación gratuita de servidores de correo corporativo (Google Workspace, Microsoft 365 o ausencia de correo).
-- **ExcelJS**: Generación de reportes `.xlsx` con formato ejecutivo, colores de prioridad, filtros automáticos y enlaces directos de 1 clic a WhatsApp.
+## 🛠️ Capacidades Principales
+- **Playwright + Google Chrome / Chromium**: Extracción automatizada desde Google Maps sin pagar Google Places API (con límite configurable por rol).
+- **Auditoría Web y DNS (`cheerio` + `node:dns`)**: Verificación HTTP/HTTPS, certificado SSL, velocidad de carga, vista móvil, widget WhatsApp, correos `@gmail`/`@hotmail` vs corporativos y registros MX.
+- **SQLite3 WAL + Multiusuario (`data/radar.sqlite`)**: Base de datos transaccional con roles (`admin`, `operador`, `visor`), sesiones seguras, último ingreso (`last_seen_at`), control de concurrencia de scraping, calendario hábil de Colombia (festivos CO) y bitácora completa de actividad de usuarios y prospectos.
+- **Mensajes Personalizados y Guía IVIA**: Plantillas automáticas según perfil de Google Maps y hallazgo técnico, gestor privado/compartido de *Mis mensajes* y guía comercial lista para copiar al chat.
+- **ExcelJS + CSV**: Exportación ejecutiva a `.xlsx` con colores por prioridad, filtros automáticos y enlaces directos de WhatsApp.
+
+---
+
+## 💼 Portafolio y Tarifas Oficiales IVIA (Referencia Comercial)
+
+### 1. Páginas Web, Tiendas Online y Sistemas a la Medida
+| Plan / Solución | Mensualidad | Modalidad Anual | Qué incluye |
+| --- | --- | --- | --- |
+| **Plan Básico** | `$89.000 COP/mes` *(Setup: `$180.000`)* | `$890.000 COP/año` *(2 meses gratis + Setup `$0`)* | Dominio estándar 1 año, sitio One-Page móvil, 1 correo corporativo, NVMe + SSL, botón WhatsApp y Maps. |
+| **Plan Pro Empresa** ⭐ | `$149.000 COP/mes` *(Setup: `$290.000`)* | `$1.490.000 COP/año` *(2 meses gratis + Setup `$0`)* | Dominio estándar, sitio multi-página, cotizador inteligente, 3 correos corporativos, 2 cambios/mes + backups y SSL. |
+| **Tienda Online** | `$189.000 COP/mes` *(Setup promo: `$590.000`)* | `$1.890.000 COP/año` *(2 meses gratis + Setup `$0`)* | Nequi/PSE/Tarjetas con 0% comisión, panel privado, rótulos de despacho, recuperación por WhatsApp y portal de rastreo. |
+| **Desarrollo & Sistemas a la Medida** | Según alcance | Cotización a medida | Citas, inventario, CRM propio, portales VIP, generación automática de PDFs e integraciones sin licencias por usuario. |
+
+### 2. Planes de Correo Corporativo (`https://ivia.ingversia.com/correo-corporativo/`)
+| Plan | Mensual (sin permanencia) | Anual (Activación `$0`) | Alcance principal |
+| --- | --- | --- | --- |
+| **Plan Profesional** *(1–2 personas)* | `$39.000 COP/mes` + `$160.000` activación y dominio *(pago único)* | `$45.000 COP/mes` (`$540.000/año` · ahorras `$88.000`) | Hasta 2 cuentas de 5 GB, dominio estándar incluido*, Outlook/Gmail/celular, SPF/DKIM/DMARC y soporte WhatsApp. |
+| **Plan Empresa** ⭐ *(Equipos)* | `$69.000 COP/mes` + `$290.000` activación y dominio *(pago único)* | `$79.000 COP/mes` (`$948.000/año` · ahorras `$170.000`) | Hasta 5 cuentas de 5 GB, dominio estándar incluido*, Outlook/Gmail/móvil, calendario y contactos compartidos, reasignación/alias y soporte prioritario WhatsApp. |
+| **Plan Corporativo** *(+5 personas · Marca blanca)* | — | Desde `$220.000 COP/mes` *(facturación anual a medida)* | 5+ cuentas escalables de 50 GB c/u, marca blanca, copia de seguridad/archivo/eDiscovery, dominio incluido*, Outlook/Gmail/móvil/S/MIME y soporte dedicado. |
+| **Configuración Arranque** *(Ya tiene dominio)* | **`$180.000 COP` pago único** | Sin mensualidades | Conexión de dominio actual en Zoho Mail (hasta 2 cuentas de 5 GB) + SPF/DKIM/DMARC + entrega de accesos admin. Acceso exclusivo vía Web y App móvil Zoho (no incluye Outlook/Gmail ni administración mensual). |
+
+> \*Extensiones de dominio estándar seleccionadas incluidas en planes administrados (extensiones especiales se cotizan aparte). Tarifas finales en COP — Prestador No Responsable de IVA (RUT Cód. 49). Migración IMAP de correos anteriores se cotiza aparte según volumen.
 
 ---
 
 ## 🚀 Cómo Usar la Herramienta
 
-### Opción 1: Dashboard Web Ejecutivo (Recomendado)
+### Opción 1: Dashboard Web Ejecutivo (Local o Producción)
 Inicia el servidor local:
 ```powershell
 npm start
 ```
-Luego abre en tu navegador: **[http://localhost:3000](http://localhost:3000)**
+Abre en tu navegador: **[http://localhost:3000](http://localhost:3000)**
 
-Desde el Dashboard puedes:
-1. Elegir un nicho rápido (*Odontólogos, Abogados, Contadores, Consultorios, Ferreterías, Inmobiliarias, Talleres, Empresas SST*) o escribir cualquier rubro y ciudad/barrio.
-2. Ver la extracción y auditoría en vivo en la consola integrada.
-3. Filtrar en 1 clic por:
-   - 🔴 **Sin Página Web** (Prioridad Plan Básico \$89k / Estándar \$149k)
-   - 🟠 **Solo Redes Sociales / Linktree**
-   - 🚨 **Web Caída o Sin SSL**
-   - 🟡 **Usan `@gmail` / `@hotmail`** (Oportunidad Correo Corporativo)
-   - 🟢 **Con WhatsApp Móvil (`3xx`)**
-4. Hacer clic en **💬 Pitch / WhatsApp** para abrir el mensaje personalizado con la garantía de *"Cero Anticipos: pagas cuando apruebas"* y enviarlo directamente a WhatsApp Web.
-5. Descargar el reporte en **Excel (`.xlsx`)** o **CSV (`.csv`)**.
+Para despliegue en servidor Debian 12 + Docker + Nginx Proxy Manager + Cloudflare Tunnel + backups WAL-safe (Toshiba + Google Drive), consulta [DEPLOY_SERVIDOR.md](./DEPLOY_SERVIDOR.md).
 
----
+### Opción 2: Pruebas Automatizadas
+```powershell
+npm test
+```
 
-### Opción 2: Modo Consola (CLI)
-Puedes lanzar búsquedas y exportar a Excel directamente desde la terminal:
-
+### Opción 3: Modo Consola (CLI)
 ```powershell
 # Buscar 20 negocios de un rubro y exportar automáticamente a Excel y CSV
 node src/cli.js --query "Firmas de Abogados" --location "Bogotá" --limit 20 --export
@@ -50,4 +64,4 @@ node src/cli.js --query "Consultorios Médicos" --location "Medellín" --limit 1
 npm run export
 ```
 
-Los archivos exportados se guardan en la carpeta `output/` y la base de datos local en `data/leads.json`.
+Los reportes exportados se guardan en `output/` y la base de datos activa se almacena en `data/radar.sqlite`.

@@ -8,7 +8,7 @@ const {
 const { analyzeMapsProfile, analyzeSectorContext } = require('./mapsProfiler');
 const { buildColdOutreachTemplates } = require('./pitchBuilder');
 
-const SCORER_VERSION = 'ivia-v3-profile-personalized';
+const SCORER_VERSION = 'ivia-v4-email-plans-2026';
 
 function evaluateDigitalPain(audit) {
   let score = 0;
@@ -84,7 +84,7 @@ function evaluateDigitalPain(audit) {
       if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
         primaryOpportunity = 'GENERIC_EMAIL';
         primaryLabel = 'Sin Correo Corporativo (Usa @gmail)';
-        recommendedPlan = 'Correo Corporativo Oficial + Plan Pro Empresa ($149.000/mes)';
+        recommendedPlan = 'Correo Corporativo IVIA (Profesional $39.000/mes · Empresa $69.000/mes · Arranque $180.000 único)';
       }
       painTags.push(`Solo usa ${audit.genericEmails[0]}`);
     } else {
@@ -92,7 +92,7 @@ function evaluateDigitalPain(audit) {
       if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
         primaryOpportunity = 'GENERIC_EMAIL';
         primaryLabel = 'Usa Correo Genérico (@gmail)';
-        recommendedPlan = 'Correo Corporativo Oficial + Administración Web';
+        recommendedPlan = 'Correo Corporativo IVIA (Profesional $39.000/mes · Empresa $69.000/mes · Arranque $180.000 único)';
       }
       painTags.push(`Publica ${audit.genericEmails[0]}`);
     }
@@ -102,7 +102,7 @@ function evaluateDigitalPain(audit) {
     if (primaryOpportunity === 'OPTIMIZED_OR_AUTOMATION') {
       primaryOpportunity = 'GENERIC_EMAIL';
       primaryLabel = 'Sin Correo Corporativo (Sin MX)';
-      recommendedPlan = 'Correo Corporativo Oficial (@suempresa.com)';
+      recommendedPlan = 'Correo Corporativo IVIA (Profesional $39.000/mes · Empresa $69.000/mes · Arranque $180.000 único)';
     }
     painTags.push('Sin Correo Corporativo (MX)');
     opportunities.push('Configurar buzones de correo empresarial con SPF/DKIM');

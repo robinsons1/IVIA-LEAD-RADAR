@@ -183,4 +183,50 @@ describe('leadScorer - scoring y generación de pitches', () => {
       }
     });
   }
+
+  it('incluye tarifas y planes oficiales de correo corporativo para GENERIC_EMAIL y referencia para NO_WEBSITE', () => {
+    const genericRes = scoreAndBuildPitch(
+      { ...baseLead, rating: 4.5, reviewsCount: 30, website: 'https://empresa-gmail.com' },
+      {
+        urlType: 'CUSTOM_DOMAIN',
+        hostname: 'empresa-gmail.com',
+        reachable: true,
+        hasValidSsl: true,
+        hasMxRecords: true,
+        corporateEmails: [],
+        genericEmails: ['contacto@gmail.com'],
+        hasMobileViewport: true
+      }
+    );
+
+    assert.match(genericRes.recommendedPlan, /\$39\.000/);
+    assert.match(genericRes.recommendedPlan, /\$69\.000/);
+    assert.match(genericRes.recommendedPlan, /\$180\.000/);
+
+    const priceReply = genericRes.pitches.replies.precio;
+    for (const token of [
+      'Plan Profesional',
+      'Plan Empresa',
+      'Plan Corporativo',
+      'Configuración Arranque',
+      '$39.000',
+      '$45.000',
+      '$69.000',
+      '$79.000',
+      '$220.000',
+      '$180.000'
+    ]) {
+      assert.ok(priceReply.includes(token), `Falta "${token}" en replies.precio de GENERIC_EMAIL`);
+    }
+    assert.ok(genericRes.pitches.replies.info.includes('ivia.ingversia.com/correo-corporativo'));
+
+    const noWebRes = scoreAndBuildPitch(
+      { ...baseLead, rating: 4.7, reviewsCount: 18, website: '' },
+      { urlType: 'NO_WEBSITE', hostname: '', reachable: false, hasValidSsl: false }
+    );
+    const webPrice = noWebRes.pitches.replies.precio;
+    for (const token of ['$89.000', '$149.000', '$189.000', '$39.000', '$180.000']) {
+      assert.ok(webPrice.includes(token), `Falta "${token}" en replies.precio de NO_WEBSITE`);
+    }
+  });
 });

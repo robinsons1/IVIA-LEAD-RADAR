@@ -268,7 +268,7 @@ function buildQuickReplies({ opp, cleanName, domain, findingShort, sector }) {
   } else if (opp === 'GENERIC_EMAIL') {
     gracias =
       `Con gusto. Justo eso lo resolvemos muy rápido en IVIA: ` +
-      `podemos dejarles los correos corporativos (@${domain}) funcionando en Gmail, Outlook o celular sin perder lo que ya tienen. ` +
+      `dejamos los correos corporativos (@${domain}) calibrados contra spam (SPF, DKIM y DMARC) funcionando en Outlook, Gmail o celular, o en configuración única en Zoho si prefieren sin mensualidades. ` +
       `¿Prefieres que te cuente cómo funciona por aquí o te llamo 2 minutos mañana?`;
   } else {
     gracias =
@@ -277,27 +277,46 @@ function buildQuickReplies({ opp, cleanName, domain, findingShort, sector }) {
       `¿Prefieres que te escriba por aquí o te llamo 2 minutos mañana?`;
   }
 
+  const precio =
+    opp === 'GENERIC_EMAIL'
+      ? `Para darte el número claro de correo corporativo (sin cláusulas de permanencia y con calibración anti-spam SPF/DKIM/DMARC):\n` +
+        `- Plan Profesional (1 o 2 cuentas, 5 GB c/u): $39.000/mes (+ $160.000 activación y dominio pago único) o Anual $45.000/mes ($540.000/año, activación $0 y ahorras $88.000). Compatible con Outlook, Gmail y celular + soporte WhatsApp.\n` +
+        `- Plan Empresa (hasta 5 cuentas, 5 GB c/u): $69.000/mes (+ $290.000 activación y dominio pago único) o Anual $79.000/mes ($948.000/año, activación $0 y ahorras $170.000). Incluye calendario/contactos compartidos y soporte prioritario.\n` +
+        `- Plan Corporativo (+5 cuentas, 50 GB c/u, marca blanca y respaldo): desde $220.000/mes (facturación anual a medida).\n` +
+        `- Configuración Arranque (si ya tienen dominio propio y no quieren mensualidades): $180.000 pago único (hasta 2 cuentas de 5 GB en Zoho Mail, acceso vía Web y App móvil Zoho).\n\n` +
+        `Tarifas finales en COP (No Responsable de IVA - RUT Cód. 49). ¿Cuántas cuentas corporativas necesitarían aproximadamente?`
+      : `Para darte el número claro de una vez: manejamos planes llave en mano sin permanencia ni anticipos ` +
+        `(incluye diseño, dominio, hosting NVMe, SSL, copias de seguridad y soporte).\n` +
+        `- Plan Básico: $89.000/mes ($890.000/año) — sitio One-Page + 1 correo corporativo.\n` +
+        `- Plan Pro Empresa: $149.000/mes ($1.490.000/año) — sitio multi-página + 3 correos corporativos + 2 cambios/mes.\n` +
+        `- Tienda Online: $189.000/mes ($1.890.000/año) — Nequi, PSE y tarjetas con 0% comisiones.\n` +
+        `- En Plan Anual quedan 2 meses gratis y setup $0.\n` +
+        `- Solo Correo Corporativo: Plan Profesional desde $39.000/mes (o Configuración Arranque $180.000 pago único si ya tienen dominio).\n\n` +
+        `Lo mejor es que no pagas nada al inicio: la montamos en ~7 a 8 días hábiles, la pruebas en vivo y solo pagas si la apruebas. ¿Necesitarían también correos corporativos o solo la página?`;
+
+  const info =
+    opp === 'GENERIC_EMAIL'
+      ? `Claro que sí, en resumen te entregamos correos corporativos oficiales (@${domain}) listos para usar:\n` +
+        `• Calibración anti-spam (SPF, DKIM y DMARC) para que las cotizaciones lleguen directo a bandeja de entrada\n` +
+        `• Planes administrados desde $39.000/mes: compatibles con Outlook, Gmail, Apple Mail y celular + soporte técnico por WhatsApp\n` +
+        `• Opción sin mensualidad (Configuración Arranque $180.000 pago único): si ya tienen dominio, hasta 2 cuentas en Zoho Mail vía Web y App móvil Zoho\n` +
+        `• Propiedad de la empresa: los buzones pertenecen al negocio (no a cuentas personales)\n\n` +
+        `Puedes ver todos los planes en https://ivia.ingversia.com/correo-corporativo/. Si quieres, revisamos tu dominio actual para ${cleanName} sin compromiso. ¿Te parece?`
+      : `Claro que sí, en resumen te entregamos en ~7 a 8 días hábiles:\n` +
+        `• Página web rápida adaptada a celular con botón directo a WhatsApp y Google Maps\n` +
+        `• Dominio propio (.com / .co) y certificado de seguridad SSL\n` +
+        `• Correos corporativos (@tunegocio.com) sin spam (compatibles con Outlook, Gmail o celular)\n` +
+        `• Cero anticipos: solo pagas cuando ves el sitio funcionando y lo apruebas (desde $89.000/mes).\n\n` +
+        `Puedes ver nuestro trabajo en https://ivia.ingversia.com. Si quieres, esta semana te armo un borrador visual para ${cleanName} sin compromiso. ¿Te parece?`;
+
   return {
     gracias,
     quien:
       `¡Hola! Soy Robin, de IVIA (Ingversia) aquí en Bogotá. Estaba revisando negocios del sector en Google Maps y vi el caso puntual de ${cleanName} (puntualmente lo de ${findingShort}). ` +
       `No quería mandar publicidad larga sin preguntar: nosotros montamos y administramos páginas web y correos corporativos para negocios locales sin cobrar anticipos ` +
       `(primero ves tu sitio en línea y solo pagas si lo apruebas). ¿Te interesaría ver una propuesta rápida para ${cleanName}?`,
-    precio:
-      `Para darte el número claro de una vez: manejamos planes llave en mano sin permanencia ni anticipos ` +
-      `(incluye diseño, dominio, hosting NVMe, SSL, copias de seguridad y soporte).\n` +
-      `- Plan Básico: $89.000/mes ($890.000/año) — sitio One-Page + 1 correo corporativo.\n` +
-      `- Plan Pro Empresa: $149.000/mes ($1.490.000/año) — sitio multi-página + 3 correos corporativos + 2 cambios/mes.\n` +
-      `- Tienda Online: $189.000/mes ($1.890.000/año) — Nequi, PSE y tarjetas con 0% comisiones.\n` +
-      `- En Plan Anual quedan 2 meses gratis y setup $0.\n\n` +
-      `Lo mejor es que no pagas nada al inicio: la montamos en ~7 a 8 días hábiles, la pruebas en vivo y solo pagas si la apruebas. ¿Necesitarían también correos corporativos o solo la página?`,
-    info:
-      `Claro que sí, en resumen te entregamos en ~7 a 8 días hábiles:\n` +
-      `• Página web rápida adaptada a celular con botón directo a WhatsApp y Google Maps\n` +
-      `• Dominio propio (.com / .co) y certificado de seguridad SSL\n` +
-      `• Correos corporativos (@tunegocio.com) sin spam (compatibles con Outlook, Gmail o celular)\n` +
-      `• Cero anticipos: solo pagas cuando ves el sitio funcionando y lo apruebas (desde $89.000/mes).\n\n` +
-      `Puedes ver nuestro trabajo en https://ivia.ingversia.com. Si quieres, esta semana te armo un borrador visual para ${cleanName} sin compromiso. ¿Te parece?`,
+    precio,
+    info,
     noAhora:
       `Súper válido, si hoy les funciona bien así está perfecto. ` +
       `Si en algún momento quieren evaluar cómo se vería su página para captar ${sector.audience} que buscan en Google, aquí queda mi contacto sin compromiso. ¡Un saludo!`

@@ -250,6 +250,27 @@
   border-radius: 999px;
 }
 
+.help-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+
+.help-section-header h3 {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--slate-900);
+}
+
+.help-section-header p {
+  font-size: 0.8rem;
+  color: var(--slate-600);
+  margin-top: 0.12rem;
+}
+
 .plans-help-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -282,6 +303,7 @@
 .plan-tag.blue { background: var(--blue-50); color: var(--blue-700); }
 .plan-tag.emerald { background: var(--emerald-50); color: var(--emerald-600); }
 .plan-tag.amber { background: var(--amber-50); color: var(--amber-600); }
+.plan-tag.purple { background: #f3e8ff; color: #6b21a8; }
 
 .plan-help-head h3 {
   font-size: 1.02rem;
@@ -307,6 +329,18 @@
   color: var(--slate-500);
   margin-top: 0.2rem;
   line-height: 1.35;
+}
+
+.plan-annual-highlight {
+  color: var(--emerald-600);
+  font-weight: 600;
+}
+
+.help-footnote {
+  font-size: 0.75rem;
+  color: var(--slate-500);
+  line-height: 1.45;
+  margin-top: -0.25rem;
 }
 
 .plan-features {

@@ -148,6 +148,7 @@ const els = {
   modalCustomTemplatesBar: document.getElementById('modal-custom-templates-bar'),
   modalCustomTemplatesChips: document.getElementById('modal-custom-templates-chips'),
   btnManageTemplatesFromModal: document.getElementById('btn-manage-templates-from-modal'),
+  modalPitchPersonalization: document.getElementById('modal-pitch-personalization'),
   modalPitchTextarea: document.getElementById('modal-pitch-textarea'),
   modalFollowUpDate: document.getElementById('modal-followup-date'),
   modalFollowUpHint: document.getElementById('modal-followup-hint'),
@@ -934,14 +935,86 @@ function renderTemplateVariables(body, lead) {
   const plan = lead?.recommendedPlan || 'Plan Pro Empresa ($149.000/mes)';
   const miNombre = currentUser?.fullName || 'Equipo IVIA';
 
+  const pers = lead?.pitches?.personalization || {};
+  const reviewsCount = Math.max(0, Math.round(Number(lead?.reviewsCount) || 0));
+  const ratingNum = Number(lead?.rating) || 0;
+  const zona = pers.localZone || ciudad;
+  const calificacion = pers.ratingStr || (ratingNum > 0 ? ratingNum.toFixed(1) : 'sin calificación');
+  const resenas =
+    pers.reviewsLabel ||
+    (reviewsCount === 0 ? 'sin reseñas' : reviewsCount === 1 ? '1 reseña' : `${reviewsCount} reseñas`);
+  const perfilMaps =
+    pers.mapsPhrase ||
+    (reviewsCount === 0
+      ? 'todavía no tienen reseñas registradas en Google Maps'
+      : `tienen ${calificacion}★ con ${resenas} en Google Maps`);
+  const hallazgo = pers.findingShort || lead?.primaryLabel || 'mejorar su presencia web';
+
   return String(body || '')
     .replace(/\{saludo\}/gi, saludo)
     .replace(/\{negocio\}/gi, negocio)
     .replace(/\{ciudad\}/gi, ciudad)
+    .replace(/\{zona\}/gi, zona)
     .replace(/\{rubro\}/gi, rubro)
+    .replace(/\{calificacion\}/gi, calificacion)
+    .replace(/\{resenas\}/gi, resenas)
+    .replace(/\{perfil_maps\}/gi, perfilMaps)
+    .replace(/\{hallazgo\}/gi, hallazgo)
     .replace(/\{web\}/gi, web)
     .replace(/\{plan\}/gi, plan)
     .replace(/\{mi_nombre\}/gi, miNombre);
+}
+
+function renderPitchPersonalizationBar(lead) {
+  if (!els.modalPitchPersonalization) return;
+  if (!lead) {
+    els.modalPitchPersonalization.classList.add('hidden');
+    els.modalPitchPersonalization.innerHTML = '';
+    return;
+  }
+
+  const pers = lead.pitches?.personalization || {};
+  const reviewsCount = Math.max(0, Math.round(Number(lead.reviewsCount) || 0));
+  const ratingNum = Number(lead.rating) || 0;
+  const tierLabel =
+    pers.tierLabel ||
+    (reviewsCount === 0
+      ? 'Sin reseñas en Maps'
+      : `${ratingNum > 0 ? `${ratingNum.toFixed(1)}★ · ` : ''}${
+          reviewsCount === 1 ? '1 reseña' : `${reviewsCount} reseñas`
+        }`);
+  const localZone = pers.localZone || String(lead.city || 'Bogotá').split(',')[0].trim();
+  const findingShort = pers.findingShort || lead.primaryLabel || '';
+  const hasCustomOverride = Boolean(lead.customPitch && (lead.followUpCount || 0) === 0);
+
+  const pills = [];
+  pills.push(`<span class="pers-pill pers-pill-maps">📍 Perfil: ${escapeHtml(tierLabel)}</span>`);
+  if (localZone) {
+    pills.push(`<span class="pers-pill">🧭 Zona: ${escapeHtml(localZone)}</span>`);
+  }
+  if (findingShort) {
+    pills.push(`<span class="pers-pill">🔎 Enfoque: ${escapeHtml(findingShort)}</span>`);
+  }
+
+  const resetBtnHtml = hasCustomOverride
+    ? `<button type="button" class="btn-restore-pitch" id="btn-restore-suggested-pitch" title="Reemplazar el mensaje guardado manualmente por la versión sugerida para este perfil">↺ Usar sugerido</button>`
+    : '';
+
+  els.modalPitchPersonalization.innerHTML = `
+    <div class="pers-pills">${pills.join('')}</div>
+    ${resetBtnHtml}
+  `;
+  els.modalPitchPersonalization.classList.remove('hidden');
+
+  const btnRestore = document.getElementById('btn-restore-suggested-pitch');
+  if (btnRestore) {
+    btnRestore.addEventListener('click', () => {
+      if (!currentModalLead) return;
+      setActiveStageTab(1);
+      els.modalPitchTextarea.value = getStagePitchText(currentModalLead, 1);
+      updateModalChannelHrefs();
+    });
+  }
 }
 
 function renderModalCustomTemplates() {
@@ -1428,6 +1501,7 @@ function openPitchModal(leadId, options = {}) {
   const count = lead.followUpCount || 0;
   const defaultStage = count === 0 ? 1 : 2;
   setActiveStageTab(defaultStage);
+  renderPitchPersonalizationBar(lead);
 
   els.modalPitchTextarea.value =
     defaultStage === 1 && lead.customPitch && count === 0

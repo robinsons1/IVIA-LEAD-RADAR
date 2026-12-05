@@ -1,6 +1,6 @@
 const { normalizeColombianPhone } = require('../storage/db');
 
-const SCORER_VERSION = 'ivia-v2-core-sales';
+const SCORER_VERSION = 'ivia-v3-profile-personalized';
 
 const UPPER_ACRONYMS = new Set([
   'IN',
@@ -161,18 +161,455 @@ function getGenericEmailProviderLabel(email = '') {
   return 'correo gratuito';
 }
 
+function normalizeForMatch(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatRating(rating) {
+  const num = Number(rating) || 0;
+  if (num <= 0) return '';
+  return num.toFixed(1);
+}
+
+function formatReviewsLabel(count) {
+  const n = Math.max(0, Math.round(Number(count) || 0));
+  if (n === 0) return 'sin reseñas';
+  if (n === 1) return '1 reseña';
+  return `${n} reseñas`;
+}
+
+const KNOWN_BOGOTA_ZONES = [
+  'Usaquén',
+  'Suba',
+  'Chapinero',
+  'Fontibón',
+  'Engativá',
+  'Kennedy',
+  'Teusaquillo',
+  'Barrios Unidos',
+  'Puente Aranda',
+  'Bosa',
+  'Ciudad Bolívar',
+  'Santa Fe',
+  'La Candelaria',
+  'San Cristóbal',
+  'Rafael Uribe Uribe',
+  'Tunjuelito',
+  'Antonio Nariño',
+  'Los Mártires',
+  'Usme',
+  'Salitre',
+  'Cedritos',
+  'Colina Campestre',
+  'Colina',
+  'Chicó',
+  'Modelia',
+  'Rosales'
+];
+
+const KNOWN_COLOMBIA_CITIES = [
+  'bogota',
+  'medellin',
+  'cali',
+  'barranquilla',
+  'cartagena',
+  'bucaramanga',
+  'pereira',
+  'manizales',
+  'armenia',
+  'ibague',
+  'villavicencio',
+  'neiva',
+  'pasto',
+  'monteria',
+  'santa marta',
+  'cucuta',
+  'chia',
+  'cajica',
+  'soacha',
+  'envigado',
+  'sabaneta',
+  'itagui'
+];
+
+function isStreetOrBuildingSegment(segment = '') {
+  const norm = normalizeForMatch(segment);
+  if (!norm || norm.length < 3) return true;
+  if (/\d/.test(norm)) return true;
+  if (/^(cl|calle|cra|carrera|av|avenida|dg|diagonal|tv|transversal|ac|ak|autopista|edificio|torre|oficina|consultorio|local|piso|centro comercial|cc)\b/i.test(norm)) {
+    return true;
+  }
+  return false;
+}
+
+function extractLocalZone(cityRaw = '', addressRaw = '', cleanName = '') {
+  const cityParts = String(cityRaw || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let city = 'Bogotá';
+  let locality = '';
+
+  if (cityParts.length >= 2) {
+    locality = cityParts[0];
+    city = cityParts[1];
+  } else if (cityParts.length === 1) {
+    city = cityParts[0];
+  }
+
+  const address = String(addressRaw || '').trim();
+  const normAddress = normalizeForMatch(address);
+
+  if (!locality && normAddress) {
+    for (const z of KNOWN_BOGOTA_ZONES) {
+      const re = new RegExp(`(^|[,\\s])${normalizeForMatch(z)}([,\\s]|$)`, 'i');
+      if (re.test(normAddress)) {
+        locality = z;
+        break;
+      }
+    }
+  }
+
+  if (!locality && address.includes(',')) {
+    const segs = address
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (let i = 0; i < segs.length - 1; i++) {
+      const nextNorm = normalizeForMatch(segs[i + 1]);
+      if (KNOWN_COLOMBIA_CITIES.some((c) => nextNorm === c || nextNorm.startsWith(c + ' '))) {
+        const candidate = segs[i];
+        if (!isStreetOrBuildingSegment(candidate)) {
+          locality = candidate;
+          break;
+        }
+      }
+    }
+  }
+
+  const normName = normalizeForMatch(cleanName);
+  const normLocality = normalizeForMatch(locality);
+  const normCity = normalizeForMatch(city);
+
+  const localityInName = Boolean(normLocality && normName.includes(normLocality));
+  const cityInName = Boolean(normCity && normName.includes(normCity));
+
+  let displayZone = '';
+  let locationPhrase = '';
+
+  if (locality && !localityInName) {
+    displayZone = locality;
+    locationPhrase = `en ${locality}`;
+  } else if (city && !cityInName && normCity !== 'colombia') {
+    displayZone = city;
+    locationPhrase = `aquí en ${city}`;
+  } else {
+    displayZone = locality || city;
+    locationPhrase = '';
+  }
+
+  return {
+    city,
+    locality,
+    displayZone,
+    locationPhrase
+  };
+}
+
+function analyzeMapsProfile(rawLead, zoneInfo = null) {
+  const isMapsLead =
+    Boolean(rawLead?.mapsUrl) || String(rawLead?.searchQuery || '') !== 'Auditoría Manual';
+  const reviewsCount = Math.max(0, Math.round(Number(rawLead?.reviewsCount) || 0));
+  const rating = Number(rawLead?.rating) || 0;
+  const ratingStr = formatRating(rating);
+  const reviewsLabel = formatReviewsLabel(reviewsCount);
+  const zoneSuffix = zoneInfo?.locationPhrase ? ` ${zoneInfo.locationPhrase}` : '';
+
+  if (!isMapsLead) {
+    return {
+      isMapsLead: false,
+      tier: 'NO_MAPS',
+      tierLabel: 'Auditoría manual',
+      rating,
+      ratingStr: '',
+      reviewsCount: 0,
+      reviewsLabel: 'sin ficha Maps',
+      mapsPhrase: '',
+      reputationShort: 'está buscando fortalecer su presencia digital',
+      isPositiveReputation: false,
+      zoneSuffix
+    };
+  }
+
+  if (reviewsCount === 0 || rating <= 0) {
+    return {
+      isMapsLead: true,
+      tier: 'NO_REVIEWS',
+      tierLabel: 'Sin reseñas en Maps',
+      rating: 0,
+      ratingStr: '',
+      reviewsCount: 0,
+      reviewsLabel: 'sin reseñas',
+      mapsPhrase: 'todavía no tienen reseñas registradas en Google Maps',
+      reputationShort: 'todavía está arrancando su presencia en Google',
+      isPositiveReputation: false,
+      zoneSuffix
+    };
+  }
+
+  if (rating < 3.8) {
+    if (reviewsCount >= 30) {
+      return {
+        isMapsLead: true,
+        tier: 'LOW_RATING_MANY',
+        tierLabel: `${reviewsCount} reseñas · ${ratingStr}★ (por mejorar)`,
+        rating,
+        ratingStr,
+        reviewsCount,
+        reviewsLabel,
+        mapsPhrase: `tienen bastante movimiento en Google Maps (${reviewsLabel})`,
+        reputationShort: 'ya recibe búsquedas en Google Maps',
+        isPositiveReputation: false,
+        zoneSuffix
+      };
+    }
+    return {
+      isMapsLead: true,
+      tier: 'LOW_RATING_FEW',
+      tierLabel: `${reviewsLabel} · ${ratingStr}★ (por mejorar)`,
+      rating,
+      ratingStr,
+      reviewsCount,
+      reviewsLabel,
+      mapsPhrase: 'ya aparecen en Google Maps',
+      reputationShort: 'ya aparece cuando los buscan en Google Maps',
+      isPositiveReputation: false,
+      zoneSuffix
+    };
+  }
+
+  if (reviewsCount <= 5) {
+    if (rating >= 4.5) {
+      return {
+        isMapsLead: true,
+        tier: 'FEW_HIGH',
+        tierLabel: `Pocas reseñas · Alta (${ratingStr}★ · ${reviewsLabel})`,
+        rating,
+        ratingStr,
+        reviewsCount,
+        reviewsLabel,
+        mapsPhrase: `tienen muy buena calificación (${ratingStr}★), aunque todavía con poquitas reseñas (${reviewsCount})`,
+        reputationShort: `tiene excelente calificación (${ratingStr}★) y está empezando a sumar reseñas`,
+        isPositiveReputation: false,
+        zoneSuffix
+      };
+    }
+    return {
+      isMapsLead: true,
+      tier: 'FEW_MID',
+      tierLabel: `Pocas reseñas · Media (${ratingStr}★ · ${reviewsLabel})`,
+      rating,
+      ratingStr,
+      reviewsCount,
+      reviewsLabel,
+      mapsPhrase: `tienen ${ratingStr}★ con ${reviewsLabel} en Google Maps`,
+      reputationShort: 'está empezando a posicionarse en Google Maps',
+      isPositiveReputation: false,
+      zoneSuffix
+    };
+  }
+
+  if (reviewsCount <= 29) {
+    if (rating >= 4.5) {
+      return {
+        isMapsLead: true,
+        tier: 'MOD_HIGH',
+        tierLabel: `Moderadas · Alta (${ratingStr}★ · ${reviewsLabel})`,
+        rating,
+        ratingStr,
+        reviewsCount,
+        reviewsLabel,
+        mapsPhrase: `tienen muy buena calificación (${ratingStr}★ en ${reviewsLabel})`,
+        reputationShort: `tiene muy buena reputación en Google (${ratingStr}★ y ${reviewsLabel})`,
+        isPositiveReputation: true,
+        zoneSuffix
+      };
+    }
+    return {
+      isMapsLead: true,
+      tier: 'MOD_MID',
+      tierLabel: `Moderadas · Media (${ratingStr}★ · ${reviewsLabel})`,
+      rating,
+      ratingStr,
+      reviewsCount,
+      reviewsLabel,
+      mapsPhrase: `ya tienen buen movimiento en Google Maps (${reviewsLabel} y ${ratingStr}★)`,
+      reputationShort: `ya tiene buen movimiento en Google (${reviewsLabel})`,
+      isPositiveReputation: rating >= 4.2,
+      zoneSuffix
+    };
+  }
+
+  if (reviewsCount <= 149) {
+    if (rating >= 4.5) {
+      return {
+        isMapsLead: true,
+        tier: 'MANY_HIGH',
+        tierLabel: `Muchas · Alta (${ratingStr}★ · ${reviewsLabel})`,
+        rating,
+        ratingStr,
+        reviewsCount,
+        reviewsLabel,
+        mapsPhrase: `están súper bien valorados en Google Maps (${ratingStr}★ con ${reviewsLabel})`,
+        reputationShort: `está súper bien valorado en Google (${ratingStr}★ y ${reviewsLabel})`,
+        isPositiveReputation: true,
+        zoneSuffix
+      };
+    }
+    return {
+      isMapsLead: true,
+      tier: 'MANY_MID',
+      tierLabel: `Muchas · Media (${ratingStr}★ · ${reviewsLabel})`,
+      rating,
+      ratingStr,
+      reviewsCount,
+      reviewsLabel,
+      mapsPhrase: `ya tienen bastante trayectoria en Google Maps (${reviewsLabel} y ${ratingStr}★)`,
+      reputationShort: `ya tiene trayectoria consolidada en Google (${reviewsLabel})`,
+      isPositiveReputation: rating >= 4.2,
+      zoneSuffix
+    };
+  }
+
+  if (rating >= 4.5) {
+    return {
+      isMapsLead: true,
+      tier: 'MEGA_HIGH',
+      tierLabel: `Destacado · Alta (${ratingStr}★ · ${reviewsLabel})`,
+      rating,
+      ratingStr,
+      reviewsCount,
+      reviewsLabel,
+      mapsPhrase: `tienen un respaldo muy fuerte en Google Maps (${ratingStr}★ con ${reviewsLabel})`,
+      reputationShort: `tiene un respaldo enorme en Google (${ratingStr}★ y ${reviewsLabel})`,
+      isPositiveReputation: true,
+      zoneSuffix
+    };
+  }
+
+  return {
+    isMapsLead: true,
+    tier: 'MEGA_MID',
+    tierLabel: `Destacado · Media (${ratingStr}★ · ${reviewsLabel})`,
+    rating,
+    ratingStr,
+    reviewsCount,
+    reviewsLabel,
+    mapsPhrase: `tienen muchísimo movimiento en Google Maps (${reviewsLabel} y ${ratingStr}★)`,
+    reputationShort: `tiene muchísimo movimiento en Google (${reviewsLabel})`,
+    isPositiveReputation: rating >= 4.2,
+    zoneSuffix
+  };
+}
+
+function analyzeSectorContext(category = '', cleanName = '') {
+  const combined = normalizeForMatch(`${category} ${cleanName}`);
+
+  if (/(dental|dentist|odont|clinica|medic|salud|ips|terap|psicolog|optometr|urgencias dentales)/i.test(combined)) {
+    return {
+      sectorKey: 'salud',
+      audience: 'pacientes',
+      webGoal: 'mostrar sus tratamientos, horarios y facilitar que les agenden cita',
+      autoGoal: 'agendar citas y responder dudas frecuentes'
+    };
+  }
+
+  if (/(inmobiliar|bienes raices|finca raiz|arriendo|alquiler)/i.test(combined)) {
+    return {
+      sectorKey: 'inmobiliaria',
+      audience: 'clientes',
+      webGoal: 'mostrar sus inmuebles disponibles y dar más respaldo',
+      autoGoal: 'mostrar propiedades y coordinar visitas'
+    };
+  }
+
+  if (/(abogad|bufete|juridic|legal)/i.test(combined)) {
+    return {
+      sectorKey: 'legal',
+      audience: 'clientes',
+      webGoal: 'presentar sus áreas de práctica con respaldo propio',
+      autoGoal: 'agendar asesorías y filtrar consultas iniciales'
+    };
+  }
+
+  if (/(contab|contador|tributar|auditor|asesor|seguridad y salud|ocupacional|sst|consultor)/i.test(combined)) {
+    return {
+      sectorKey: 'servicios',
+      audience: 'clientes',
+      webGoal: 'presentar sus servicios empresariales con respaldo propio',
+      autoGoal: 'agendar asesorías y enviar cotizaciones'
+    };
+  }
+
+  if (/(ferreter|tienda|herramient|comercial|repuesto|almacen|distribuidor)/i.test(combined)) {
+    return {
+      sectorKey: 'comercio',
+      audience: 'clientes',
+      webGoal: 'mostrar su catálogo y facilitar cotizaciones',
+      autoGoal: 'manejar cotizaciones, pedidos o catálogo'
+    };
+  }
+
+  return {
+    sectorKey: 'general',
+    audience: 'clientes',
+    webGoal: 'mostrar sus servicios con respaldo propio',
+    autoGoal: 'agendar citas y enviar cotizaciones'
+  };
+}
+
+function describeBrokenWebSymptom(audit) {
+  const err = String(audit?.error || '').toUpperCase();
+  const status = Number(audit?.statusCode) || 0;
+  if (err.includes('ENOTFOUND') || err.includes('DNS')) {
+    return 'aparece caído (como si el dominio estuviera vencido o mal enlazado)';
+  }
+  if (err.includes('CERT') || err.includes('TLS') || err.includes('SSL') || err.includes('ALTNAME')) {
+    return 'muestra un error de certificado de seguridad que bloquea la entrada';
+  }
+  if (err.includes('TIMEOUT') || err.includes('ABORT')) {
+    return 'se queda cargando y no termina de abrir';
+  }
+  if (status >= 400) {
+    return `arroja un error (HTTP ${status}) al intentar abrirlo`;
+  }
+  return 'aparece caído y no les carga';
+}
+
+function formatSecondsFromMs(ms) {
+  const sec = (Number(ms) || 0) / 1000;
+  return sec > 0 ? `${sec.toFixed(1)}s` : '';
+}
+
 /**
- * Construye el flujo de 2 contactos (Contacto 1 + Recordatorio 72h hábiles) + 5 respuestas rápidas + correo humano
+ * Construye el flujo de 2 contactos (Contacto 1 + Recordatorio 72h hábiles) + respuestas rápidas + correo humano
  */
 function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
   const cleanName = cleanBusinessName(rawLead.name);
-  const zone = cleanZone(rawLead.city);
+  const zoneInfo = extractLocalZone(rawLead.city, rawLead.address, cleanName);
+  const zone = zoneInfo.displayZone || cleanZone(rawLead.city);
   const greeting = getGreetingByHour();
-  const reviewsCount = Number(rawLead.reviewsCount) || 0;
-  const rating = Number(rawLead.rating) || 0;
-  const hasStrongReviews = reviewsCount >= 8 && rating >= 4.0;
+  const profile = analyzeMapsProfile(rawLead, zoneInfo);
+  const sector = analyzeSectorContext(rawLead.category, cleanName);
   const domain = audit?.hostname || rawLead.website || 'su página web';
   const opp = scoredContext.primaryOpportunity;
+  const loc = zoneInfo.locationPhrase ? ` ${zoneInfo.locationPhrase}` : '';
 
   let stage1 = '';
   let findingShort = 'mejorar su presencia web';
@@ -181,71 +618,189 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
   if (opp === 'BROKEN_WEB') {
     findingShort = 'corregir el enlace caído en Google';
     emailSubject = `Aviso: el enlace web de ${cleanName} aparece caído en Google`;
-    stage1 =
-      `Hola, ${greeting}. Estaba revisando el perfil de ${cleanName} en Google Maps aquí en ${zone} ` +
-      `y noté que el enlace a su página (${domain}) aparece caído y no les carga a los clientes.\n\n` +
-      `¿Ustedes administran el sitio internamente o tienen a alguien técnico a quien avisarle?`;
+    const symptom = describeBrokenWebSymptom(audit);
+
+    if (!profile.isMapsLead) {
+      stage1 =
+        `Hola, ${greeting}. Estuve revisando la página de ${cleanName} (${domain}) ` +
+        `y noté que ${symptom}, así que no les carga a los ${sector.audience}.\n\n` +
+        `¿Ustedes administran el sitio internamente o tienen a alguien técnico a quien avisarle?`;
+    } else if (profile.isPositiveReputation) {
+      stage1 =
+        `Hola, ${greeting}. Estaba viendo el perfil de ${cleanName} en Google Maps${loc}; ` +
+        `${profile.mapsPhrase}, pero al entrar al enlace de su web (${domain}) ${symptom} y se pierden esos ${sector.audience}.\n\n` +
+        `¿Ustedes administran el sitio internamente o tienen a alguien técnico a quien avisarle?`;
+    } else {
+      const mapsNote =
+        profile.tier === 'NO_REVIEWS'
+          ? `Estaba viendo el perfil de ${cleanName} en Google Maps${loc} y noté que el enlace a su página (${domain}) ${symptom}.`
+          : `Estaba revisando el perfil de ${cleanName} en Google Maps${loc} (${profile.mapsPhrase}) y noté que el enlace a su página (${domain}) ${symptom}.`;
+      stage1 =
+        `Hola, ${greeting}. ${mapsNote}\n\n` +
+        `¿Ustedes administran el sitio internamente o tienen a alguien técnico a quien avisarle?`;
+    }
   } else if (opp === 'NO_WEBSITE') {
     findingShort = 'montar su página web propia';
     emailSubject = `Consulta sobre la ficha de ${cleanName} en Google Maps`;
-    const proof = hasStrongReviews
-      ? `tienen muy buenas calificaciones (${reviewsCount} reseñas)`
-      : 'tienen muy buenas referencias';
-    stage1 =
-      `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps aquí en ${zone}; ${proof}, ` +
-      `pero noté que aún no tienen página web enlazada.\n\n` +
-      `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+
+    if (!profile.isMapsLead) {
+      stage1 =
+        `Hola, ${greeting}. Estuve buscando información de ${cleanName}${loc} y noté que aún no tienen página web propia para ${sector.webGoal}.\n\n` +
+        `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+    } else if (profile.tier === 'NO_REVIEWS') {
+      stage1 =
+        `Hola, ${greeting}. Vi la ficha de ${cleanName} en Google Maps${loc}; noté que todavía no tienen reseñas ni una página web enlazada para ${sector.webGoal}.\n\n` +
+        `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+    } else if (profile.tier === 'FEW_HIGH') {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `y noté que aún no tienen página web enlazada para respaldar esa buena imagen y ${sector.webGoal}.\n\n` +
+        `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+    } else if (profile.tier === 'FEW_MID') {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `pero todavía no tienen página web enlazada para ${sector.webGoal}.\n\n` +
+        `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+    } else if (profile.tier === 'LOW_RATING_MANY' || profile.tier === 'LOW_RATING_FEW') {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `pero noté que no tienen una página web propia enlazada donde mostrar información oficial y ${sector.webGoal}.\n\n` +
+        `¿Actualmente atienden solo por teléfono/WhatsApp o han evaluado montar su web?`;
+    } else {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `pero noté que aún no tienen página web enlazada para ${sector.webGoal}.\n\n` +
+        `¿Actualmente manejan todo por WhatsApp y referidos o tienen pensado montar su web?`;
+    }
   } else if (opp === 'SOCIAL_ONLY') {
     const channel = formatPlatformLabel(audit?.hostname);
     findingShort = 'tener su página web propia';
     emailSubject = `Consulta sobre el enlace de ${cleanName} en Google Maps`;
-    const proof = hasStrongReviews ? ` (vi sus ${reviewsCount} reseñas en ${zone})` : ` en ${zone}`;
-    stage1 =
-      `Hola, ${greeting}. Estaba viendo el perfil de ${cleanName} en Google Maps${proof}. ` +
-      `Noté que el enlace web dirige solo a ${channel} en lugar de una página propia.\n\n` +
-      `¿Lo manejan así por elección propia o es algo que tienen pendiente?`;
+
+    if (!profile.isMapsLead) {
+      stage1 =
+        `Hola, ${greeting}. Estuve revisando el perfil de ${cleanName}${loc} y noté que su enlace web dirige solo a ${channel} en lugar de una página propia.\n\n` +
+        `¿Lo manejan así por elección propia o es algo que tienen pendiente?`;
+    } else if (profile.tier === 'NO_REVIEWS') {
+      stage1 =
+        `Hola, ${greeting}. Vi la ficha de ${cleanName} en Google Maps${loc}; noté que todavía no tienen reseñas y que el enlace web dirige solo a ${channel} en lugar de una página propia.\n\n` +
+        `¿Lo manejan así por elección propia o es algo que tienen pendiente?`;
+    } else if (profile.tier === 'LOW_RATING_MANY' || profile.tier === 'LOW_RATING_FEW') {
+      stage1 =
+        `Hola, ${greeting}. Estaba viendo el perfil de ${cleanName} en Google Maps${loc} (${profile.mapsPhrase}) y noté que el enlace web lleva solo a ${channel} en lugar de una página propia.\n\n` +
+        `¿Lo manejan así por elección propia o han pensado montar un sitio propio?`;
+    } else {
+      stage1 =
+        `Hola, ${greeting}. Estaba viendo el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `pero noté que el enlace web dirige solo a ${channel} en lugar de una página propia para sus ${sector.audience}.\n\n` +
+        `¿Lo manejan así por elección propia o es algo que tienen pendiente?`;
+    }
   } else if (opp === 'FREE_BUILDER') {
     const platform = formatPlatformLabel(audit?.hostname);
+    const hasCorpMail = Boolean(audit?.hasMxRecords) || (audit?.corporateEmails?.length || 0) > 0;
     findingShort = 'pasar su web a dominio propio (.com)';
     emailSubject = `Consulta sobre la web de ${cleanName}`;
-    stage1 =
-      `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google aquí en ${zone}. ` +
-      `Tienen muy buenas referencias, pero noté que su página sigue en un enlace gratuito (${platform}) y sin correo corporativo.\n\n` +
-      `¿Han pensado en pasarla a dominio propio (.com) o por ahora la mantienen así?`;
+    const mailDetail = hasCorpMail ? '' : ' y sin correo corporativo';
+
+    if (!profile.isMapsLead) {
+      stage1 =
+        `Hola, ${greeting}. Estuve viendo la página de ${cleanName}${loc} y noté que sigue en un enlace gratuito (${platform})${mailDetail}.\n\n` +
+        `¿Han pensado en pasarla a dominio propio (.com) o por ahora la mantienen así?`;
+    } else if (profile.tier === 'NO_REVIEWS' || profile.tier === 'LOW_RATING_FEW') {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc} y noté que su página sigue en un enlace gratuito (${platform})${mailDetail}.\n\n` +
+        `¿Han pensado en pasarla a dominio propio (.com) o por ahora la mantienen así?`;
+    } else {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase}, ` +
+        `pero noté que su página sigue en un enlace gratuito (${platform})${mailDetail}.\n\n` +
+        `¿Han pensado en pasarla a dominio propio (.com) o por ahora la mantienen así?`;
+    }
   } else if (opp === 'NO_SSL') {
     findingShort = 'activar el certificado de seguridad (SSL)';
     emailSubject = `Aviso: la web de ${cleanName} muestra alerta de "Sitio no seguro"`;
+    const intro = !profile.isMapsLead
+      ? `Entré a la página de ${cleanName} (${domain})`
+      : profile.isPositiveReputation
+      ? `Vi el perfil de ${cleanName} en Google Maps${loc} (${profile.mapsPhrase}), pero al entrar a su página (${domain})`
+      : `Entré a la página de ${cleanName} (${domain}) desde su ficha de Google Maps${loc}`;
     stage1 =
-      `Hola, ${greeting}. Entré a la página de ${cleanName} (${domain}) desde Google Maps ` +
-      `y noté que el navegador muestra una alerta de "Sitio no seguro" al abrirla.\n\n` +
+      `Hola, ${greeting}. ${intro} y noté que el navegador muestra una alerta de "Sitio no seguro" a los ${sector.audience} al abrirla.\n\n` +
       `¿Ustedes manejan el mantenimiento de la página o tienen proveedor externo para revisarlo?`;
   } else if (opp === 'GENERIC_EMAIL') {
     const genEmail = audit?.genericEmails?.[0] || '';
-    const provider = getGenericEmailProviderLabel(genEmail);
     findingShort = `configurar correo corporativo (@${domain})`;
     emailSubject = `Consulta rápida sobre el correo de ${cleanName}`;
-    stage1 =
-      `Hola, ${greeting}. Estuve viendo la página de ${cleanName} desde Google Maps. ` +
-      `Se ve muy bien, solo noté que usan un correo de ${provider} en lugar de uno con su propio dominio (@${domain}).\n\n` +
-      `¿No lo han configurado todavía o prefieren manejarlo así?`;
+    const mapsPrefix = !profile.isMapsLead
+      ? `Estuve viendo la página de ${cleanName}`
+      : profile.tier === 'NO_REVIEWS' || profile.tier === 'LOW_RATING_FEW'
+      ? `Estuve viendo la ficha de ${cleanName} en Google Maps${loc} y entré a su página (${domain})`
+      : `Estuve viendo la ficha de ${cleanName} en Google Maps${loc} (${profile.mapsPhrase}) y entré a su página (${domain})`;
+
+    if (genEmail) {
+      const provider = getGenericEmailProviderLabel(genEmail);
+      stage1 =
+        `Hola, ${greeting}. ${mapsPrefix}. ` +
+        `Se ve muy bien, solo noté que publican un correo de ${provider} en lugar de uno con su propio dominio (@${domain}).\n\n` +
+        `¿No lo han configurado todavía o prefieren manejarlo así?`;
+    } else {
+      stage1 =
+        `Hola, ${greeting}. ${mapsPrefix}. ` +
+        `Se ve muy bien, solo noté que el dominio todavía no tiene buzones corporativos configurados (@${domain}) para atender a sus ${sector.audience}.\n\n` +
+        `¿No los han activado todavía o manejan el correo por otro lado?`;
+    }
   } else if (opp === 'SUBOPTIMAL_WEB') {
     const missingItems = [];
     if (!audit?.hasMobileViewport) missingItems.push('adaptación para celular');
-    if (audit?.isSlow) missingItems.push('carga rápida');
+    if (audit?.isSlow) {
+      const secStr = formatSecondsFromMs(audit.loadTimeMs);
+      missingItems.push(secStr ? `velocidad de carga (tarda ~${secStr})` : 'carga rápida');
+    }
+    if (missingItems.length === 0 && audit && !audit.hasWhatsappWidget) {
+      missingItems.push('botón directo de WhatsApp para los visitantes');
+    }
     const detail = missingItems.length > 0 ? missingItems.join(' y ') : 'optimización móvil';
     findingShort = `mejorar la ${detail} en su web`;
     emailSubject = `Detalle rápido en la web de ${cleanName}`;
+
+    const intro = !profile.isMapsLead
+      ? `Estaba viendo la página de ${cleanName} (${domain})`
+      : profile.isPositiveReputation
+      ? `Estaba viendo el perfil de ${cleanName} en Google Maps${loc} (${profile.mapsPhrase}) y entré a su página (${domain})`
+      : `Estaba viendo la página de ${cleanName} (${domain}) desde su perfil en Google Maps${loc}`;
+
     stage1 =
-      `Hola, ${greeting}. Estaba viendo la página de ${cleanName} (${domain}) desde Google Maps en ${zone}. ` +
-      `Se ve bien, pero noté que en el celular le falta ${detail}.\n\n` +
+      `Hola, ${greeting}. ${intro}. ` +
+      `Se ve muy bien, solo noté un detalle: en el celular le falta ${detail}.\n\n` +
       `¿Ustedes mismos administran la web o alguien externo les hace esos ajustes?`;
   } else {
     findingShort = 'automatizar citas o cotizaciones';
     emailSubject = `Consulta rápida para ${cleanName}`;
-    stage1 =
-      `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps aquí en ${zone}; ` +
-      `tienen muy buena presencia digital.\n\n` +
-      `Por curiosidad, ¿hoy agendan citas y envían cotizaciones de forma manual por WhatsApp o ya lo tienen automatizado?`;
+
+    let webNote = 'tienen muy buena presencia digital';
+    if (audit?.softErrorWarning) {
+      webNote = `su página (${domain}) carga bien, aunque por dentro arroja un error HTTP ${audit.statusCode || 500} que puede frenar el posicionamiento en Google`;
+    } else if (audit && audit.reachable && !audit.hasWhatsappWidget) {
+      webNote = `tienen su página al día (${domain}), aunque no vi un botón rápido de WhatsApp a primera vista`;
+    }
+
+    if (!profile.isMapsLead) {
+      stage1 =
+        `Hola, ${greeting}. Estuve revisando la página de ${cleanName} (${domain}); ${webNote}.\n\n` +
+        `Por curiosidad, ¿hoy manejan el tema de ${sector.autoGoal} de forma manual por WhatsApp o ya lo tienen automatizado?`;
+    } else if (profile.tier === 'NO_REVIEWS') {
+      stage1 =
+        `Hola, ${greeting}. Vi la ficha de ${cleanName} en Google Maps${loc} y su página (${domain}); ${webNote}, aunque todavía no tienen reseñas en Google.\n\n` +
+        `Por curiosidad, ¿hoy manejan el tema de ${sector.autoGoal} de forma manual o ya tienen algún sistema conectado?`;
+    } else if (profile.tier === 'LOW_RATING_MANY' || profile.tier === 'LOW_RATING_FEW') {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc} y su página (${domain}); ${webNote}.\n\n` +
+        `Por curiosidad, ¿hoy manejan el seguimiento de ${sector.audience} y el tema de ${sector.autoGoal} de forma manual o ya lo tienen automatizado?`;
+    } else {
+      stage1 =
+        `Hola, ${greeting}. Vi el perfil de ${cleanName} en Google Maps${loc}; ${profile.mapsPhrase} y ${webNote}.\n\n` +
+        `Por curiosidad, ¿hoy manejan el tema de ${sector.autoGoal} de forma manual por WhatsApp o ya lo tienen automatizado?`;
+    }
   }
 
   let stage2 = '';
@@ -253,28 +808,52 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
     stage2 =
       `Hola de nuevo, ${greeting}. Te dejo el pantallazo de lo que sale al intentar abrir el enlace de ${cleanName} desde Google, ` +
       `por si el mensaje anterior quedó abajo en el chat.`;
+  } else if (opp === 'NO_WEBSITE' && profile.tier === 'NO_REVIEWS') {
+    stage2 =
+      `Hola, ${greeting}. Te escribo rápido por si el mensaje de hace unos días quedó enterrado. ` +
+      `¿Al final sí tienen en el radar montar su web y darle más visibilidad a la ficha de ${cleanName} en Google o por ahora siguen como están?`;
   } else {
     stage2 =
       `Hola, ${greeting}. Te escribo rápido por si el mensaje de hace unos días quedó enterrado. ` +
-      `¿Al final sí tienen en el radar ${findingShort} este mes o por ahora siguen como están?`;
+      `¿Al final sí tienen en el radar ${findingShort} para ${cleanName} este mes o por ahora siguen como están?`;
   }
 
   const stage3 =
     `Hola, ${greeting}. Soy Robin, manejo soluciones web para negocios aquí en Bogotá (IVIA). ` +
-    `Como vi que ${cleanName} tiene buena reputación en Google pero le falta ${findingShort}, ` +
+    `Como vi que ${cleanName} ${profile.reputationShort} pero le falta ${findingShort}, ` +
     `si les sirve les puedo armar una vista previa rápida sin costo — trabajamos con cero anticipos y solo pagan si les gusta funcionando. ¿Les gustaría verla?`;
 
   const stage4 =
     `Hola, ${greeting}. Para no ser intenso, dejo el tema hasta aquí. ` +
     `Si más adelante necesitan ayuda con la página web o correos corporativos de ${cleanName}, me escriben por este mismo número con toda confianza. ¡Muchos éxitos con el negocio!`;
 
-  const replies = {
-    gracias:
+  let graciasReply = '';
+  if (opp === 'BROKEN_WEB' || opp === 'NO_SSL') {
+    graciasReply =
       `Con gusto. Sí, justo a eso nos dedicamos aquí en Bogotá (IVIA). ` +
-      `Si quieres reviso en 5 minutos si el problema es de servidor o vencimiento del dominio y te digo exactamente qué pasa, sin costo. ` +
-      `¿Prefieres que te cuente por aquí o te llamo 2 minutos mañana?`,
+      `Si quieres reviso en 5 minutos si el problema es de servidor, certificado SSL o vencimiento del dominio y te digo exactamente qué pasa, sin costo. ` +
+      `¿Prefieres que te cuente por aquí o te llamo 2 minutos mañana?`;
+  } else if (opp === 'NO_WEBSITE' || opp === 'SOCIAL_ONLY' || opp === 'FREE_BUILDER') {
+    graciasReply =
+      `Con gusto. Justo a eso nos dedicamos aquí en Bogotá (IVIA). ` +
+      `Si quieres te armo un borrador rápido sin costo de cómo se vería ${cleanName} con dominio propio y botón a WhatsApp, sin anticipos ni compromisos. ` +
+      `¿Prefieres que te lo pase por aquí o conversamos 2 minutos mañana?`;
+  } else if (opp === 'GENERIC_EMAIL') {
+    graciasReply =
+      `Con gusto. Justo eso lo resolvemos muy rápido en IVIA: ` +
+      `podemos dejarles los correos corporativos (@${domain}) funcionando en Gmail, Outlook o celular sin perder lo que ya tienen. ` +
+      `¿Prefieres que te cuente cómo funciona por aquí o te llamo 2 minutos mañana?`;
+  } else {
+    graciasReply =
+      `Con gusto. Sí, justo a eso nos dedicamos aquí en Bogotá (IVIA). ` +
+      `Si quieres reviso en 5 minutos el detalle técnico de ${cleanName} y te cuento exactamente qué se puede optimizar, sin costo. ` +
+      `¿Prefieres que te escriba por aquí o te llamo 2 minutos mañana?`;
+  }
+
+  const replies = {
+    gracias: graciasReply,
     quien:
-      `¡Hola! Soy Robin, de IVIA (Ingversia) aquí en Bogotá. Estaba revisando negocios del sector en Google Maps y vi el caso puntual de ${cleanName}. ` +
+      `¡Hola! Soy Robin, de IVIA (Ingversia) aquí en Bogotá. Estaba revisando negocios del sector en Google Maps y vi el caso puntual de ${cleanName} (puntualmente lo de ${findingShort}). ` +
       `No quería mandar publicidad larga sin preguntar: nosotros montamos y administramos páginas web y correos corporativos para negocios locales sin cobrar anticipos ` +
       `(primero ves tu sitio en línea y solo pagas si lo apruebas). ¿Te interesaría ver una propuesta rápida para ${cleanName}?`,
     precio:
@@ -294,7 +873,7 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
       `Puedes ver nuestro trabajo en https://ivia.ingversia.com. Si quieres, esta semana te armo un borrador visual para ${cleanName} sin compromiso. ¿Te parece?`,
     noAhora:
       `Súper válido, si hoy les funciona bien así está perfecto. ` +
-      `Si en algún momento quieren evaluar cómo se vería su página para captar clientes que buscan en Google, aquí queda mi contacto sin compromiso. ¡Un saludo!`
+      `Si en algún momento quieren evaluar cómo se vería su página para captar ${sector.audience} que buscan en Google, aquí queda mi contacto sin compromiso. ¡Un saludo!`
   };
 
   return {
@@ -310,7 +889,19 @@ function buildColdOutreachTemplates(rawLead, audit, scoredContext) {
       },
       replies,
       emailSubject,
-      emailBody: `${stage1}\n\nQuedo atento.\nRobin · IVIA (Ingversia)`
+      emailBody: `${stage1}\n\nQuedo atento.\nRobin · IVIA (Ingversia)`,
+      personalization: {
+        tier: profile.tier,
+        tierLabel: profile.tierLabel,
+        ratingStr: profile.ratingStr,
+        reviewsCount: profile.reviewsCount,
+        reviewsLabel: profile.reviewsLabel,
+        localZone: zone,
+        mapsPhrase: profile.mapsPhrase,
+        findingShort,
+        audience: sector.audience,
+        isMapsLead: profile.isMapsLead
+      }
     }
   };
 }
@@ -528,6 +1119,9 @@ module.exports = {
   scoreAndBuildPitch,
   cleanBusinessName,
   cleanZone,
+  extractLocalZone,
+  analyzeMapsProfile,
+  analyzeSectorContext,
   getGreetingByHour,
   buildColdOutreachTemplates
 };

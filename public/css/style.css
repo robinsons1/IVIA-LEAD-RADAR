@@ -1285,6 +1285,56 @@ code {
   color: var(--emerald-600);
 }
 
+.pitch-personalization-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--blue-50);
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 0.45rem 0.65rem;
+}
+
+.pers-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.pers-pill {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--slate-700);
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+}
+
+.pers-pill-maps {
+  color: var(--blue-700);
+  border-color: #93c5fd;
+}
+
+.btn-restore-pitch {
+  background: #ffffff;
+  border: 1px solid #93c5fd;
+  color: var(--blue-700);
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-restore-pitch:hover {
+  background: #dbeafe;
+}
+
 .followup-scheduler {
   background: var(--slate-50);
   border: 1px solid var(--slate-200);

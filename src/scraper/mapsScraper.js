@@ -1,12 +1,16 @@
-const { chromium } = require('playwright');
-const { auditBusinessWebsite } = require('./websiteAuditor');
-const { scoreAndBuildPitch } = require('./leadScorer');
+const { auditBusinessWebsite } = require('../domain/auditor/websiteAuditor');
+const { scoreAndBuildPitch } = require('../domain/scoring/leadScorer');
+const { upsertLead } = require('../services/leadService');
+const { loadProgress, saveProgress } = require('../storage/repositories/progressRepo');
+const { logMessage } = require('../storage/logger');
 const {
-  upsertLead,
-  loadProgress,
-  saveProgress,
-  logMessage
-} = require('../storage/db');
+  sleep,
+  randomDelay,
+  launchChromium,
+  dismissConsentBanner,
+  collectPlaceEntries,
+  extractPlaceDetails
+} = require('./mapsBrowser');
 
 let activeJob = {
   running: false,
@@ -30,15 +34,6 @@ function requestStopJob() {
     return true;
   }
   return false;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function randomDelay(minMs = 900, maxMs = 2100) {
-  const delta = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
-  return sleep(delta);
 }
 
 /**
@@ -113,29 +108,14 @@ async function runLeadPipeline(options = {}, onEvent = null) {
   const results = [];
 
   try {
-    logMessage('info', `Iniciando navegador Playwright para buscar: "${searchQuery}" (Meta: ${maxResults} prospectos)`, emit);
+    logMessage(
+      'info',
+      `Iniciando navegador Playwright para buscar: "${searchQuery}" (Meta: ${maxResults} prospectos)`,
+      emit
+    );
     emit({ type: 'status', status: 'running', job: getJobStatus() });
 
-    const launchArgs = [
-      '--disable-blink-features=AutomationControlled',
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-      '--disable-extensions',
-      '--disable-background-networking',
-      '--disable-default-apps',
-      '--no-first-run'
-    ];
-    try {
-      browser = await chromium.launch({ headless, args: launchArgs });
-    } catch (_) {
-      try {
-        browser = await chromium.launch({ channel: 'chrome', headless, args: launchArgs });
-      } catch (__) {
-        browser = await chromium.launch({ channel: 'msedge', headless, args: launchArgs });
-      }
-    }
-
+    browser = await launchChromium(headless);
     const context = await browser.newContext({
       locale: 'es-CO',
       viewport: { width: 1366, height: 860 },
@@ -147,69 +127,20 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     const mapsSearchUrl = `https://www.google.com/maps/search/${encodeURIComponent(searchQuery)}?hl=es`;
 
     await page.goto(mapsSearchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-
-    // Cerrar banner de consentimiento si aparece
-    try {
-      const acceptBtn = page.locator('button:has-text("Aceptar todo"), button:has-text("Accept all")').first();
-      if (await acceptBtn.isVisible({ timeout: 2500 })) {
-        await acceptBtn.click();
-        await sleep(1000);
-      }
-    } catch (_) {}
-
-    // Esperar que cargue la lista de resultados o un resultado único
+    await dismissConsentBanner(page);
     await page.waitForSelector('a[href*="/maps/place/"], h1.DUwDvf', { timeout: 25000 }).catch(() => {});
     await sleep(1800);
 
-    // Fase 1: Hacer scroll en el panel lateral para recolectar enlaces de negocios
     logMessage('info', 'Explorando listado de Google Maps y cargando fichas de negocios...', emit);
 
-    const collectedPlaces = new Map();
-    let stagnantScrolls = 0;
-
-    while (collectedPlaces.size < maxResults && stagnantScrolls < 7 && !activeJob.stopRequested) {
-      const items = await page.$$eval('a[href*="/maps/place/"]', (anchors) =>
-        anchors.map((a) => ({
-          href: a.href,
-          label: a.getAttribute('aria-label') || a.innerText || ''
-        }))
-      );
-
-      const prevSize = collectedPlaces.size;
-      for (const item of items) {
-        if (item.href && !collectedPlaces.has(item.href)) {
-          collectedPlaces.set(item.href, item.label.trim());
-        }
+    const placeEntries = await collectPlaceEntries(page, {
+      maxResults,
+      shouldStop: () => activeJob.stopRequested,
+      onDiscover: (found, target) => {
+        logMessage('info', `Descubiertos ${found} / ${target} negocios en la zona...`, emit);
       }
+    });
 
-      if (collectedPlaces.size >= maxResults) break;
-
-      if (collectedPlaces.size === prevSize) {
-        stagnantScrolls++;
-      } else {
-        stagnantScrolls = 0;
-        logMessage(
-          'info',
-          `Descubiertos ${Math.min(collectedPlaces.size, maxResults)} / ${maxResults} negocios en la zona...`,
-          emit
-        );
-      }
-
-      // Hacer scroll en el contenedor de resultados (role="feed")
-      const scrolled = await page.evaluate(() => {
-        const feed = document.querySelector('div[role="feed"]');
-        if (feed) {
-          feed.scrollBy(0, 900);
-          return true;
-        }
-        return false;
-      });
-
-      if (!scrolled) break;
-      await sleep(1300);
-    }
-
-    const placeEntries = [...collectedPlaces.entries()].slice(0, maxResults);
     activeJob.foundCount = placeEntries.length;
     logMessage(
       'info',
@@ -218,7 +149,6 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     );
     emit({ type: 'status', status: 'running', job: getJobStatus() });
 
-    // Fase 2: Visitar cada negocio para extraer datos exactos y auditar su presencia web
     for (let i = 0; i < placeEntries.length; i++) {
       if (activeJob.stopRequested) {
         logMessage('warn', 'Búsqueda detenida manualmente por el usuario.', emit);
@@ -232,69 +162,7 @@ async function runLeadPipeline(options = {}, onEvent = null) {
       }
 
       try {
-        await page.goto(placeUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await page.waitForSelector('h1.DUwDvf', { timeout: 10000 }).catch(() => {});
-        await sleep(900);
-
-        const details = await page.evaluate(() => {
-          const getText = (sel) => {
-            const el = document.querySelector(sel);
-            return el ? el.textContent.trim() : '';
-          };
-
-          const name = getText('h1.DUwDvf');
-          const category = getText('button.DkEaL') || getText('span.DkEaL');
-
-          // Rating
-          let rating = 0;
-          const ratingText = getText('div.F7nice span[aria-hidden="true"]');
-          if (ratingText) {
-            rating = parseFloat(ratingText.replace(',', '.')) || 0;
-          }
-
-          // Cantidad de reseñas
-          let reviewsCount = 0;
-          const reviewEl = document.querySelector(
-            'div.F7nice span[aria-label*="reseña"], div.F7nice span[aria-label*="opiniones"], div.F7nice span[aria-label*="review"]'
-          );
-          if (reviewEl) {
-            const aria = reviewEl.getAttribute('aria-label') || reviewEl.textContent || '';
-            const digits = aria.replace(/\D/g, '');
-            if (digits) reviewsCount = parseInt(digits, 10) || 0;
-          }
-
-          // Dirección
-          let address = '';
-          const addrBtn = document.querySelector('button[data-item-id="address"]');
-          if (addrBtn) {
-            address = (addrBtn.getAttribute('aria-label') || addrBtn.textContent || '')
-              .replace(/^Dirección:\s*/i, '')
-              .trim();
-          }
-
-          // Teléfono
-          let phone = '';
-          const phoneBtn = document.querySelector('button[data-item-id^="phone:tel:"]');
-          if (phoneBtn) {
-            const dataId = phoneBtn.getAttribute('data-item-id') || '';
-            phone = dataId.replace(/^phone:tel:/i, '').trim();
-            if (!phone) {
-              phone = (phoneBtn.getAttribute('aria-label') || phoneBtn.textContent || '')
-                .replace(/^Teléfono:\s*/i, '')
-                .trim();
-            }
-          }
-
-          // Sitio Web
-          let website = '';
-          const webLink = document.querySelector('a[data-item-id="authority"]');
-          if (webLink) {
-            website = webLink.getAttribute('href') || '';
-          }
-
-          return { name, category, rating, reviewsCount, address, phone, website };
-        });
-
+        const details = await extractPlaceDetails(page, placeUrl);
         const bizName = details.name || fallbackName || `Negocio #${i + 1}`;
         logMessage(
           'info',
@@ -320,7 +188,6 @@ async function runLeadPipeline(options = {}, onEvent = null) {
         };
 
         const scored = scoreAndBuildPitch(rawLead, audit);
-
         const fullLead = {
           ...rawLead,
           ...scored,
@@ -342,21 +209,14 @@ async function runLeadPipeline(options = {}, onEvent = null) {
             emit
           );
         } else if (!isNew && auditChange) {
-          if (auditChange.kind === 'worsened') {
-            logMessage(
-              'warn',
-              `🔔 CAMBIO (Oportunidad ↑) en ${savedLead.name}: ${auditChange.summary}`,
-              emit
-            );
-          } else if (auditChange.kind === 'improved') {
-            logMessage(
-              'info',
-              `📉 CAMBIO (Mejoró) en ${savedLead.name}: ${auditChange.summary}`,
-              emit
-            );
-          } else {
-            logMessage('info', `🔄 CAMBIO en ${savedLead.name}: ${auditChange.summary}`, emit);
-          }
+          const level = auditChange.kind === 'worsened' ? 'warn' : 'info';
+          const prefix =
+            auditChange.kind === 'worsened'
+              ? '🔔 CAMBIO (Oportunidad ↑)'
+              : auditChange.kind === 'improved'
+              ? '📉 CAMBIO (Mejoró)'
+              : '🔄 CAMBIO';
+          logMessage(level, `${prefix} en ${savedLead.name}: ${auditChange.summary}`, emit);
         } else if (!isNew) {
           logMessage('info', `   ↳ Ya existía en base local (sin cambios en auditoría/score).`, emit);
         }

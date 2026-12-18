@@ -775,6 +775,29 @@
   line-height: 1.35;
 }
 
+.toast-actions {
+  margin-top: 0.5rem;
+}
+
+.toast-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--emerald-600);
+  color: #ffffff;
+  border: none;
+  border-radius: 7px;
+  padding: 0.32rem 0.7rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.toast-action-btn:hover {
+  background: #047857;
+}
+
 .toast-close {
   background: transparent;
   border: none;

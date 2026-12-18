@@ -41,11 +41,21 @@ async function dismissConsentBanner(page) {
   } catch (_) {}
 }
 
-async function collectPlaceEntries(page, { maxResults, shouldStop, onDiscover }) {
-  const collectedPlaces = new Map();
-  let stagnantScrolls = 0;
+async function collectPlaceEntries(
+  page,
+  { maxResults, reserveCount = 0, shouldSkipUrl = null, shouldStop = () => false, onDiscover = null }
+) {
+  const desiredCount = Math.max(1, Number(maxResults) || 1) + Math.max(0, Number(reserveCount) || 0);
+  const maxSeenLimit = Math.max(300, (Number(maxResults) || 1) * 8);
+  const maxStagnantScrolls = 8;
 
-  while (collectedPlaces.size < maxResults && stagnantScrolls < 7 && !shouldStop()) {
+  const collectedPlaces = new Map();
+  const seenAll = new Set();
+  let skippedExisting = 0;
+  let stagnantScrolls = 0;
+  let reachedEnd = false;
+
+  while (collectedPlaces.size < desiredCount && stagnantScrolls < maxStagnantScrolls && !shouldStop()) {
     const items = await page.$$eval('a[href*="/maps/place/"]', (anchors) =>
       anchors.map((a) => ({
         href: a.href,
@@ -53,38 +63,61 @@ async function collectPlaceEntries(page, { maxResults, shouldStop, onDiscover })
       }))
     );
 
-    const prevSize = collectedPlaces.size;
+    const prevSeenAllSize = seenAll.size;
+    const prevCollected = collectedPlaces.size;
+    const prevSkipped = skippedExisting;
+
     for (const item of items) {
-      if (item.href && !collectedPlaces.has(item.href)) {
-        collectedPlaces.set(item.href, item.label.trim());
+      if (!item.href || seenAll.has(item.href)) continue;
+      seenAll.add(item.href);
+
+      if (typeof shouldSkipUrl === 'function' && shouldSkipUrl(item.href)) {
+        skippedExisting += 1;
+        continue;
+      }
+
+      collectedPlaces.set(item.href, (item.label || '').trim());
+    }
+
+    if (collectedPlaces.size !== prevCollected || skippedExisting !== prevSkipped) {
+      if (typeof onDiscover === 'function') {
+        onDiscover(Math.min(collectedPlaces.size, maxResults), maxResults, skippedExisting);
       }
     }
 
-    if (collectedPlaces.size >= maxResults) break;
+    if (collectedPlaces.size >= desiredCount || seenAll.size >= maxSeenLimit) break;
 
-    if (collectedPlaces.size === prevSize) {
-      stagnantScrolls++;
+    if (seenAll.size === prevSeenAllSize) {
+      stagnantScrolls += 1;
     } else {
       stagnantScrolls = 0;
-      if (typeof onDiscover === 'function') {
-        onDiscover(Math.min(collectedPlaces.size, maxResults), maxResults);
-      }
     }
 
-    const scrolled = await page.evaluate(() => {
+    const scrollResult = await page.evaluate(() => {
       const feed = document.querySelector('div[role="feed"]');
-      if (feed) {
-        feed.scrollBy(0, 900);
-        return true;
-      }
-      return false;
+      if (!feed) return { scrolled: false, endReached: false };
+      const endText = (feed.innerText || '').toLowerCase();
+      const endReached =
+        endText.includes('has llegado al final de la lista') ||
+        endText.includes('reached the end of the list');
+      if (endReached) return { scrolled: false, endReached: true };
+      feed.scrollBy(0, 900);
+      return { scrolled: true, endReached: false };
     });
 
-    if (!scrolled) break;
+    if (scrollResult.endReached) {
+      reachedEnd = true;
+      break;
+    }
+    if (!scrollResult.scrolled) break;
     await sleep(1300);
   }
 
-  return [...collectedPlaces.entries()].slice(0, maxResults);
+  return {
+    entries: [...collectedPlaces.entries()].slice(0, desiredCount),
+    skippedExisting,
+    reachedEnd
+  };
 }
 
 async function extractPlaceDetails(page, placeUrl) {

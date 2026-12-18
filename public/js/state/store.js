@@ -1,6 +1,7 @@
 export const state = {
   allLeads: [],
   activeFilter: 'ALL',
+  crmFilter: 'ALL',
   currentModalLead: null,
   currentStage: 1,
   userEditedFollowUpDate: false,

@@ -1,6 +1,8 @@
 const { auditBusinessWebsite } = require('../domain/auditor/websiteAuditor');
 const { scoreAndBuildPitch } = require('../domain/scoring/leadScorer');
 const { upsertLead } = require('../services/leadService');
+const { loadLeads } = require('../storage/repositories/leadsRepo');
+const { extractMapsPlaceKey, buildKnownPlaceKeys } = require('../domain/leadDedup');
 const { loadProgress, saveProgress } = require('../storage/repositories/progressRepo');
 const { logMessage } = require('../storage/logger');
 const {
@@ -15,11 +17,18 @@ const {
 let activeJob = {
   running: false,
   stopRequested: false,
+  phase: 'idle',
   query: '',
   location: '',
   totalTarget: 0,
+  effectiveTarget: 0,
   processed: 0,
   foundCount: 0,
+  newCount: 0,
+  duplicatesCount: 0,
+  discoveredNew: 0,
+  currentBusiness: '',
+  lastSummary: null,
   startedAt: null,
   startedBy: null
 };
@@ -42,7 +51,7 @@ function requestStopJob() {
  * 2. Extracción de teléfono, web, dirección, rating, reseñas
  * 3. Auditoría profunda de sitio web + SSL + DNS MX + extracción de correos y WhatsApp
  * 4. Calificación IVIA Lead Score + generación de pitch de WhatsApp/Email
- * 5. Guardado incremental con soporte de --resume
+ * 5. Guardado incremental con soporte de --resume y compensación automática de duplicados
  */
 async function runLeadPipeline(options = {}, onEvent = null) {
   if (activeJob.running) {
@@ -63,11 +72,18 @@ async function runLeadPipeline(options = {}, onEvent = null) {
   activeJob = {
     running: true,
     stopRequested: false,
+    phase: 'discovering',
     query,
     location,
     totalTarget: maxResults,
+    effectiveTarget: maxResults,
     processed: 0,
     foundCount: 0,
+    newCount: 0,
+    duplicatesCount: 0,
+    discoveredNew: 0,
+    currentBusiness: '',
+    lastSummary: null,
     startedAt: new Date().toISOString(),
     startedBy: actor
       ? {
@@ -104,13 +120,27 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     );
   }
 
+  const knownKeys = buildKnownPlaceKeys(loadLeads());
+  const shouldSkipUrl = (href) => {
+    const cleanHref = String(href || '').trim();
+    if (!cleanHref) return true;
+    const placeKey = extractMapsPlaceKey(cleanHref);
+    if ((placeKey && knownKeys.has(placeKey)) || knownKeys.has(cleanHref)) {
+      return true;
+    }
+    if (resume && progress.completedUrls.includes(cleanHref)) {
+      return true;
+    }
+    return false;
+  };
+
   let browser = null;
   const results = [];
 
   try {
     logMessage(
       'info',
-      `Iniciando navegador Playwright para buscar: "${searchQuery}" (Meta: ${maxResults} prospectos)`,
+      `Iniciando navegador Playwright para buscar: "${searchQuery}" (Meta: ${maxResults} prospectos nuevos)`,
       emit
     );
     emit({ type: 'status', status: 'running', job: getJobStatus() });
@@ -131,25 +161,38 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     await page.waitForSelector('a[href*="/maps/place/"], h1.DUwDvf', { timeout: 25000 }).catch(() => {});
     await sleep(1800);
 
-    logMessage('info', 'Explorando listado de Google Maps y cargando fichas de negocios...', emit);
+    logMessage('info', 'Explorando listado de Google Maps y omitiendo negocios repetidos...', emit);
 
-    const placeEntries = await collectPlaceEntries(page, {
+    const reserveCount = Math.min(20, Math.max(6, Math.ceil(maxResults * 0.5)));
+    const discovery = await collectPlaceEntries(page, {
       maxResults,
+      reserveCount,
+      shouldSkipUrl,
       shouldStop: () => activeJob.stopRequested,
-      onDiscover: (found, target) => {
-        logMessage('info', `Descubiertos ${found} / ${target} negocios en la zona...`, emit);
+      onDiscover: (foundNew, target, skipped) => {
+        activeJob.discoveredNew = foundNew;
+        activeJob.duplicatesCount = skipped;
+        emit({ type: 'status', status: 'running', job: getJobStatus() });
+        const skipTxt = skipped > 0 ? ` (${skipped} ya estaban en base)` : '';
+        logMessage('info', `Descubiertos ${foundNew} / ${target} negocios nuevos en la zona${skipTxt}...`, emit);
       }
     });
 
+    const placeEntries = discovery.entries;
+    activeJob.phase = 'auditing';
     activeJob.foundCount = placeEntries.length;
+    activeJob.discoveredNew = Math.min(maxResults, placeEntries.length);
+    activeJob.duplicatesCount = discovery.skippedExisting;
+    activeJob.effectiveTarget = Math.min(maxResults, placeEntries.length);
+
     logMessage(
       'info',
-      `Se encontraron ${placeEntries.length} negocios. Iniciando extracción detallada y auditoría IVIA...`,
+      `Se seleccionaron ${placeEntries.length} negocios candidatos (${discovery.skippedExisting} ya existentes omitidos). Meta: ${activeJob.effectiveTarget} prospectos nuevos.`,
       emit
     );
     emit({ type: 'status', status: 'running', job: getJobStatus() });
 
-    for (let i = 0; i < placeEntries.length; i++) {
+    for (let i = 0; i < placeEntries.length && activeJob.newCount < maxResults; i++) {
       if (activeJob.stopRequested) {
         logMessage('warn', 'Búsqueda detenida manualmente por el usuario.', emit);
         break;
@@ -164,9 +207,12 @@ async function runLeadPipeline(options = {}, onEvent = null) {
       try {
         const details = await extractPlaceDetails(page, placeUrl);
         const bizName = details.name || fallbackName || `Negocio #${i + 1}`;
+        activeJob.currentBusiness = bizName;
+        emit({ type: 'status', status: 'running', job: getJobStatus() });
+
         logMessage(
           'info',
-          `[${i + 1}/${placeEntries.length}] Analizando: ${bizName} (${details.website ? 'Con enlace web' : 'SIN WEB'})`,
+          `[${activeJob.newCount + 1}/${activeJob.effectiveTarget} nuevos] Analizando: ${bizName} (${details.website ? 'Con enlace web' : 'SIN WEB'})`,
           emit
         );
 
@@ -200,12 +246,24 @@ async function runLeadPipeline(options = {}, onEvent = null) {
           actor,
           ipAddress
         });
-        results.push(savedLead);
+
+        const placeKey = extractMapsPlaceKey(placeUrl);
+        if (placeKey) knownKeys.add(placeKey);
+        knownKeys.add(String(placeUrl).trim());
+
+        if (isNew) {
+          activeJob.newCount += 1;
+          results.push(savedLead);
+        } else {
+          activeJob.duplicatesCount += 1;
+          const remainingCandidates = placeEntries.length - (i + 1);
+          activeJob.effectiveTarget = Math.min(maxResults, activeJob.newCount + remainingCandidates);
+        }
 
         if (mergedBranch) {
           logMessage(
             'info',
-            `   ↳ Otra sede de "${savedLead.name}" consolidada (${1 + (savedLead.branches?.length || 0)} sedes en total, sin duplicar).`,
+            `   ↳ Otra sede de "${savedLead.name}" consolidada (${1 + (savedLead.branches?.length || 0)} sedes en total). Buscando otro negocio para completar la meta...`,
             emit
           );
         } else if (!isNew && auditChange) {
@@ -218,7 +276,11 @@ async function runLeadPipeline(options = {}, onEvent = null) {
               : '🔄 CAMBIO';
           logMessage(level, `${prefix} en ${savedLead.name}: ${auditChange.summary}`, emit);
         } else if (!isNew) {
-          logMessage('info', `   ↳ Ya existía en base local (sin cambios en auditoría/score).`, emit);
+          logMessage(
+            'info',
+            `   ↳ "${savedLead.name}" ya existía en base local. Continuamos buscando otro negocio nuevo...`,
+            emit
+          );
         }
 
         progress.completedUrls.push(placeUrl);
@@ -234,6 +296,10 @@ async function runLeadPipeline(options = {}, onEvent = null) {
           job: getJobStatus()
         });
 
+        if (activeJob.newCount >= maxResults) {
+          break;
+        }
+
         await randomDelay(800, 1700);
       } catch (itemErr) {
         logMessage('warn', `Error procesando ficha #${i + 1}: ${itemErr.message}`, emit);
@@ -244,9 +310,25 @@ async function runLeadPipeline(options = {}, onEvent = null) {
     progress.status = activeJob.stopRequested ? 'stopped' : 'completed';
     saveProgress(progress);
 
+    const summary = {
+      query,
+      location,
+      requested: maxResults,
+      newCount: activeJob.newCount,
+      duplicatesCount: activeJob.duplicatesCount,
+      processed: activeJob.processed,
+      stopped: activeJob.stopRequested,
+      exhaustedMaps: !activeJob.stopRequested && activeJob.newCount < maxResults
+    };
+    activeJob.phase = activeJob.stopRequested ? 'stopped' : 'completed';
+    activeJob.currentBusiness = '';
+    activeJob.lastSummary = summary;
+
+    emit({ type: 'scrape_completed', summary, job: getJobStatus() });
+
     logMessage(
       'info',
-      `Proceso finalizado: ${results.length} prospectos analizados y guardados en la base de datos.`,
+      `Proceso finalizado: ${summary.newCount} prospectos nuevos guardados (${summary.duplicatesCount} repetidos omitidos).`,
       emit
     );
 
@@ -256,6 +338,8 @@ async function runLeadPipeline(options = {}, onEvent = null) {
       await browser.close().catch(() => {});
     }
     activeJob.running = false;
+    activeJob.phase = 'idle';
+    activeJob.currentBusiness = '';
     activeJob.startedBy = null;
     emit({ type: 'status', status: 'idle', job: getJobStatus() });
   }

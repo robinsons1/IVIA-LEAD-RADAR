@@ -86,11 +86,13 @@
   background: white;
   border: 1px solid var(--slate-200);
   border-radius: 12px;
-  padding: 1rem;
+  padding: 0.9rem 1rem;
   text-align: left;
-  cursor: pointer;
-  transition: all 0.15s ease;
   box-shadow: var(--shadow-sm);
+}
+
+.kpi-summary-card {
+  cursor: default;
 }
 
 .kpi-card.has-due {
@@ -102,14 +104,12 @@
   color: #b45309;
 }
 
-.kpi-card:hover {
-  border-color: #93c5fd;
-  transform: translateY(-1px);
+.kpi-card.has-due #badge-due-followup {
+  cursor: pointer;
 }
 
-.kpi-card.active {
-  border: 2px solid var(--blue-600);
-  background: #f8faff;
+.kpi-card.has-due #badge-due-followup:hover {
+  filter: brightness(0.95);
 }
 
 .kpi-top {
@@ -204,6 +204,12 @@
   background: white;
   color: var(--slate-700);
   font-weight: 600;
+}
+
+.toolbar-select.filter-active {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+  color: var(--blue-700);
 }
 
 .toolbar-right {

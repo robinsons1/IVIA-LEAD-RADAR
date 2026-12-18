@@ -11,6 +11,7 @@ export function connectSse({
   onJobStatus,
   onLog,
   onLeadEvent,
+  onScrapeCompleted,
   onLeadDeleted,
   onLeadsCleared
 }) {
@@ -26,6 +27,8 @@ export function connectSse({
         onLog?.(payload.level, payload.message);
       } else if (payload.type === 'lead' && payload.lead) {
         onLeadEvent?.(payload);
+      } else if (payload.type === 'scrape_completed') {
+        onScrapeCompleted?.(payload);
       } else if (payload.type === 'lead_deleted' && payload.id) {
         onLeadDeleted?.(payload.id);
       } else if (payload.type === 'leads_cleared') {

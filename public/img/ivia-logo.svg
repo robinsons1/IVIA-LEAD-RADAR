@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="iviaLogoBg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="50%" stop-color="#172554" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="iviaLogoSweep" x1="32" y1="32" x2="53" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.9" />
+    </linearGradient>
+    <radialGradient id="iviaLogoCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#a7f3d0" />
+      <stop offset="100%" stop-color="#10b981" />
+    </radialGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#iviaLogoBg)" />
+  <rect x="3" y="3" width="58" height="58" rx="15" stroke="#7dd3fc" stroke-opacity="0.38" stroke-width="1.5" />
+
+  <!-- Subtle inner highlight ring -->
+  <circle cx="32" cy="32" r="24.5" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1" />
+
+  <!-- Radar concentric rings -->
+  <circle cx="32" cy="32" r="21" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.8" />
+  <circle cx="32" cy="32" r="13" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.8" />
+
+  <!-- Crosshair -->
+  <line x1="32" y1="9.5" x2="32" y2="54.5" stroke="#38bdf8" stroke-opacity="0.25" stroke-width="1.4" stroke-linecap="round" />
+  <line x1="9.5" y1="32" x2="54.5" y2="32" stroke="#38bdf8" stroke-opacity="0.25" stroke-width="1.4" stroke-linecap="round" />
+
+  <!-- Radar sweep wedge -->
+  <path d="M32 32 L32 11 A21 21 0 0 1 50.2 21.5 Z" fill="url(#iviaLogoSweep)" />
+  <line x1="32" y1="32" x2="49.8" y2="21.7" stroke="#bae6fd" stroke-width="2.4" stroke-linecap="round" />
+
+  <!-- Detected target blip & center pulse -->
+  <circle cx="44" cy="21" r="3.4" fill="#38bdf8" />
+  <circle cx="44" cy="21" r="5.5" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.2" />
+  <circle cx="32" cy="32" r="4.8" fill="url(#iviaLogoCore)" stroke="#0f172a" stroke-width="1.5" />
+</svg>

@@ -6,6 +6,40 @@ const {
   SOCIAL_DOMAINS
 } = require('./auditor/urlClassifier');
 
+function extractMapsPlaceKey(url) {
+  const str = String(url || '').trim();
+  if (!str || !str.includes('/maps/place/')) return '';
+  const placeMatch = str.match(/!1s([^!]+)/);
+  return placeMatch ? `place_${placeMatch[1]}` : '';
+}
+
+function buildKnownPlaceKeys(leads) {
+  const known = new Set();
+  for (const lead of leads || []) {
+    if (!lead) continue;
+    if (typeof lead.dedupKey === 'string' && lead.dedupKey.startsWith('place_')) {
+      known.add(lead.dedupKey);
+    }
+    const primaryUrl = String(lead.mapsUrl || '').trim();
+    if (primaryUrl) {
+      known.add(primaryUrl);
+      const placeKey = extractMapsPlaceKey(primaryUrl);
+      if (placeKey) known.add(placeKey);
+    }
+    if (Array.isArray(lead.branches)) {
+      for (const b of lead.branches) {
+        const bUrl = String(b?.mapsUrl || '').trim();
+        if (bUrl) {
+          known.add(bUrl);
+          const bKey = extractMapsPlaceKey(bUrl);
+          if (bKey) known.add(bKey);
+        }
+      }
+    }
+  }
+  return known;
+}
+
 function generateLeadKey(lead) {
   const normName = (lead.name || '')
     .toLowerCase()
@@ -13,10 +47,8 @@ function generateLeadKey(lead) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]/g, '');
   const normPhone = (lead.phoneClean || '').slice(-7);
-  if (lead.mapsUrl && lead.mapsUrl.includes('/maps/place/')) {
-    const placeMatch = lead.mapsUrl.match(/!1s([^!]+)/);
-    if (placeMatch) return `place_${placeMatch[1]}`;
-  }
+  const placeKey = extractMapsPlaceKey(lead.mapsUrl);
+  if (placeKey) return placeKey;
   return `key_${normName}_${normPhone || (lead.address || '').slice(0, 12).replace(/\W/g, '')}`;
 }
 
@@ -111,6 +143,8 @@ function mergeBranchesLists(primaryLead, candidateBranches) {
 }
 
 module.exports = {
+  extractMapsPlaceKey,
+  buildKnownPlaceKeys,
   generateLeadKey,
   normalizeNameForDedup,
   getPhoneTail,

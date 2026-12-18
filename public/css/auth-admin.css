@@ -27,6 +27,10 @@
   margin-bottom: 1.6rem;
 }
 
+.login-brand .brand-mark-lg {
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
 .login-brand-name {
   color: var(--slate-900);
   font-size: 1.35rem;

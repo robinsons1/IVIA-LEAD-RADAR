@@ -4,8 +4,18 @@ import { showToast, setToastLeadClickHandler } from './utils/toast.js';
 import { setUnauthorizedHandler } from './api/client.js';
 import { connectSse } from './api/sse.js';
 import { initNavigation, switchView, closeSidebar } from './features/navigation.js';
-import { initScraper, appendConsoleLog, updateJobStatusUI } from './features/scraper.js';
-import { initLeadsTable, renderTable, fetchInitialLeads } from './features/leadsTable.js';
+import {
+  initScraper,
+  appendConsoleLog,
+  updateJobStatusUI,
+  handleScrapeCompleted
+} from './features/scraper.js';
+import {
+  initLeadsTable,
+  renderTable,
+  fetchInitialLeads,
+  focusRecentNewLeads
+} from './features/leadsTable.js';
 import { initTemplates, loadMyTemplates } from './features/templates.js';
 import {
   initLeadModal,
@@ -29,6 +39,12 @@ initNavigation({
   }
 });
 
+const goToLeadsAfterScrape = async () => {
+  await switchView('leads');
+  focusRecentNewLeads();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
 initScraper({
   onLeadAudited: (lead) => {
     const idx = state.allLeads.findIndex((l) => l.id === lead.id);
@@ -36,7 +52,9 @@ initScraper({
     else state.allLeads.unshift(lead);
     renderTable();
   },
-  onOpenLead: (leadId) => openPitchModal(leadId)
+  onOpenLead: (leadId) => openPitchModal(leadId),
+  onGoToLeads: goToLeadsAfterScrape,
+  onOpenSearch: () => switchView('search')
 });
 
 initLeadsTable({
@@ -84,6 +102,9 @@ initAuth({
             leadId: payload.lead.id
           });
         }
+      },
+      onScrapeCompleted: (payload) => {
+        handleScrapeCompleted(payload, { onGoToLeads: goToLeadsAfterScrape });
       },
       onLeadDeleted: (id) => {
         state.allLeads = state.allLeads.filter((l) => l.id !== id);

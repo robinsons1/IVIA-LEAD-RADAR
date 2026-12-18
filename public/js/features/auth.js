@@ -14,10 +14,11 @@ export function handleUnauthorized() {
   state.currentUser = null;
   state.userLimits = null;
   state.allLeads = [];
+  state.activeFilter = 'ALL';
+  state.crmFilter = 'ALL';
   state.filterMineOnly = false;
   state.initialSmartFilterApplied = false;
   els.btnFilterMine?.classList.remove('btn-mine-active');
-  els.smartFocusBanner?.classList.add('hidden');
   if (els.appShell) els.appShell.classList.add('hidden');
   if (els.loginScreen) els.loginScreen.classList.remove('hidden');
 }

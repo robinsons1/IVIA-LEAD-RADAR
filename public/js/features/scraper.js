@@ -20,23 +20,70 @@ export function updateJobStatusUI(job) {
       state.currentUser?.role === 'admin' ||
       (job.startedBy?.id && job.startedBy.id === state.currentUser?.id);
 
+    const target = job.effectiveTarget || job.totalTarget || 1;
+    const newCount = job.newCount || 0;
+    const duplicatesCount = job.duplicatesCount || 0;
+    const processed = job.processed || 0;
+    const discoveredNew = job.discoveredNew || 0;
+
     els.engineStatusPill?.classList.remove('hidden');
     els.navSearchDot?.classList.remove('hidden');
     els.mobileSearchDot?.classList.remove('hidden');
     els.statusDot?.classList.add('running');
     if (els.statusText) {
-      els.statusText.textContent = `Buscando (${ownerName}): ${job.processed || 0}/${job.foundCount || job.totalTarget}`;
+      els.statusText.textContent =
+        job.phase === 'discovering'
+          ? `Explorando zona (${discoveredNew}/${target})...`
+          : `Buscando: ${newCount}/${target} nuevos`;
     }
     els.btnStart?.classList.add('hidden');
     if (els.btnStart) els.btnStart.disabled = true;
     els.btnStop?.classList.toggle('hidden', !canStop);
 
-    const total = job.foundCount || job.totalTarget || 1;
-    const pct = Math.min(100, Math.round(((job.processed || 0) / total) * 100));
-    if (els.progressBar) els.progressBar.style.width = `${pct}%`;
-    if (els.consoleLabel) {
-      els.consoleLabel.textContent = `Buscando "${job.query} en ${job.location}" (${ownerName}) · ${job.processed || 0} de ${total} revisados (${pct}%)`;
+    els.liveConsole?.classList.add('is-running');
+    els.liveConsole?.classList.remove('is-complete');
+    els.scrapeCompleteBanner?.classList.add('hidden');
+    els.scrapeLiveMetrics?.classList.remove('hidden');
+    els.scrapeProgressBadge?.classList.remove('hidden');
+
+    let pct = 6;
+    if (job.phase === 'discovering') {
+      pct = Math.min(18, Math.max(6, Math.round((discoveredNew / target) * 18)));
+      if (els.consoleLabel) {
+        els.consoleLabel.textContent = `Explorando Google Maps: "${job.query}" en ${job.location}`;
+      }
+      if (els.consoleProgressSub) {
+        const skipPart =
+          duplicatesCount > 0 ? ` · ${duplicatesCount} repetidos omitidos` : '';
+        els.consoleProgressSub.textContent = `Encontrados ${discoveredNew} negocios nuevos por analizar${skipPart}...`;
+      }
+      if (els.scrapeProgressBadge) {
+        els.scrapeProgressBadge.textContent = `${discoveredNew} / ${target} hallados`;
+      }
+    } else {
+      const ratioPct = Math.round((newCount / target) * 100);
+      pct = newCount > 0 ? Math.min(99, Math.max(18, ratioPct)) : 18;
+      if (els.consoleLabel) {
+        els.consoleLabel.textContent = `Buscando nuevos clientes · ${newCount} de ${target} encontrados (${pct}%)`;
+      }
+      if (els.consoleProgressSub) {
+        els.consoleProgressSub.textContent = job.currentBusiness
+          ? `Analizando ahora (${ownerName}): ${job.currentBusiness}`
+          : `Preparando análisis de prospectos (${ownerName})...`;
+      }
+      if (els.scrapeProgressBadge) {
+        els.scrapeProgressBadge.textContent = `${newCount} / ${target} nuevos · ${pct}%`;
+      }
     }
+
+    if (els.progressBar) {
+      els.progressBar.style.width = `${pct}%`;
+      els.progressBar.classList.add('animated');
+    }
+    if (els.metricScrapeNew) els.metricScrapeNew.textContent = String(newCount);
+    if (els.metricScrapeTarget) els.metricScrapeTarget.textContent = String(target);
+    if (els.metricScrapeDups) els.metricScrapeDups.textContent = String(duplicatesCount);
+    if (els.metricScrapeProcessed) els.metricScrapeProcessed.textContent = String(processed);
   } else {
     els.engineStatusPill?.classList.add('hidden');
     els.navSearchDot?.classList.add('hidden');
@@ -46,10 +93,89 @@ export function updateJobStatusUI(job) {
     els.btnStart?.classList.remove('hidden');
     if (els.btnStart) els.btnStart.disabled = false;
     els.btnStop?.classList.add('hidden');
-    if (els.consoleLabel && (!els.progressBar || els.progressBar.style.width === '0%')) {
-      els.consoleLabel.textContent = 'Listo para buscar nuevos clientes';
+
+    els.liveConsole?.classList.remove('is-running');
+    els.progressBar?.classList.remove('animated');
+
+    const hasCompleteBanner =
+      els.scrapeCompleteBanner && !els.scrapeCompleteBanner.classList.contains('hidden');
+    if (!hasCompleteBanner) {
+      if (els.consoleLabel && (!els.progressBar || els.progressBar.style.width === '0%')) {
+        els.consoleLabel.textContent = 'Listo para buscar nuevos clientes';
+      }
     }
   }
+}
+
+export function handleScrapeCompleted(payload, { onGoToLeads } = {}) {
+  const summary = payload?.summary;
+  if (!summary) return;
+
+  const newCount = Number(summary.newCount) || 0;
+  const duplicatesCount = Number(summary.duplicatesCount) || 0;
+  const processed = Number(summary.processed) || 0;
+  const target = Number(summary.requested) || newCount || 1;
+
+  els.liveConsole?.classList.remove('is-running');
+  els.liveConsole?.classList.add('is-complete');
+  els.scrapeLiveMetrics?.classList.remove('hidden');
+  els.scrapeProgressBadge?.classList.remove('hidden');
+
+  if (els.progressBar) {
+    els.progressBar.classList.remove('animated');
+    els.progressBar.style.width = '100%';
+  }
+  if (els.scrapeProgressBadge) {
+    els.scrapeProgressBadge.textContent = `${newCount} / ${target} nuevos · 100%`;
+  }
+  if (els.metricScrapeNew) els.metricScrapeNew.textContent = String(newCount);
+  if (els.metricScrapeTarget) els.metricScrapeTarget.textContent = String(target);
+  if (els.metricScrapeDups) els.metricScrapeDups.textContent = String(duplicatesCount);
+  if (els.metricScrapeProcessed) els.metricScrapeProcessed.textContent = String(processed);
+
+  const dupInfo =
+    duplicatesCount > 0 ? ` · ${duplicatesCount} repetidos ya estaban en tu CRM` : '';
+  const exhaustedNote = summary.exhaustedMaps
+    ? ' (Google Maps no mostró más resultados en esta zona)'
+    : '';
+
+  let title = '';
+  let sub = '';
+
+  if (summary.stopped) {
+    title = `Búsqueda detenida · ${newCount} prospecto${newCount === 1 ? '' : 's'} nuevo${
+      newCount === 1 ? '' : 's'
+    } guardado${newCount === 1 ? '' : 's'}`;
+    sub = `"${summary.query}" en ${summary.location}${dupInfo}.`;
+  } else if (newCount === 0) {
+    title = '¡Ya acabamos! No hubo negocios nuevos en esta zona';
+    sub = `Todos los negocios revisados para "${summary.query}" en ${summary.location} ya estaban registrados${dupInfo}.`;
+  } else {
+    title = `¡Ya acabamos! Encontramos ${newCount} prospecto${
+      newCount === 1 ? '' : 's'
+    } nuevo${newCount === 1 ? '' : 's'}`;
+    sub = `"${summary.query}" en ${summary.location}${dupInfo}${exhaustedNote}.`;
+  }
+
+  if (els.consoleLabel) els.consoleLabel.textContent = title;
+  if (els.consoleProgressSub) els.consoleProgressSub.textContent = sub;
+  if (els.scrapeCompleteTitle) els.scrapeCompleteTitle.textContent = title;
+  if (els.scrapeCompleteSub) els.scrapeCompleteSub.textContent = sub;
+  els.scrapeCompleteBanner?.classList.remove('hidden');
+
+  showToast({
+    title: summary.stopped ? '⏹️ Búsqueda detenida' : '🎉 ¡Ya acabamos!',
+    message:
+      newCount > 0
+        ? `Se agregaron ${newCount} prospecto${newCount === 1 ? '' : 's'} nuevo${
+            newCount === 1 ? '' : 's'
+          } de ${summary.query} (${summary.location}).`
+        : sub,
+    variant: summary.stopped ? 'warn' : 'success',
+    actionLabel: 'Ir a prospectos →',
+    onAction: onGoToLeads,
+    durationMs: 14000
+  });
 }
 
 export function applyScrapeLimitOptions(maxLimit) {
@@ -71,7 +197,7 @@ export function applyScrapeLimitOptions(maxLimit) {
   if (preferred) els.inputLimit.value = String(preferred.value);
 }
 
-export function initScraper({ onLeadAudited, onOpenLead } = {}) {
+export function initScraper({ onLeadAudited, onOpenLead, onGoToLeads, onOpenSearch } = {}) {
   document.querySelectorAll('.preset-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       els.inputQuery.value = btn.dataset.query || '';
@@ -79,8 +205,20 @@ export function initScraper({ onLeadAudited, onOpenLead } = {}) {
     });
   });
 
+  els.btnGoToLeads?.addEventListener('click', () => {
+    onGoToLeads?.();
+  });
+
+  els.engineStatusPill?.addEventListener('click', () => {
+    onOpenSearch?.();
+  });
+
   els.scrapeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    els.scrapeCompleteBanner?.classList.add('hidden');
+    els.liveConsole?.classList.remove('is-complete');
+    if (els.progressBar) els.progressBar.style.width = '4%';
+
     const payload = {
       query: els.inputQuery.value.trim(),
       location: els.inputLocation.value.trim(),

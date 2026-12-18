@@ -242,6 +242,13 @@
   background: #eff6ff;
   border-color: #bfdbfe;
   color: #1d4ed8;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.workspace-header .engine-status:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
 }
 
 .workspace-main {
@@ -362,8 +369,21 @@
   margin-top: 1.25rem;
   background: var(--slate-50);
   border: 1px solid var(--slate-200);
-  border-radius: 12px;
-  padding: 1rem 1.1rem;
+  border-radius: 14px;
+  padding: 1.05rem 1.15rem;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.progress-card.is-running {
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+  border-color: #93c5fd;
+  box-shadow: 0 8px 20px -10px rgba(37, 99, 235, 0.3);
+}
+
+.progress-card.is-complete {
+  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%);
+  border-color: #6ee7b7;
+  box-shadow: 0 8px 20px -10px rgba(5, 150, 105, 0.25);
 }
 
 .progress-card-top {
@@ -375,23 +395,171 @@
   flex-wrap: wrap;
 }
 
+.progress-card-head {
+  flex: 1;
+  min-width: 220px;
+}
+
+.progress-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.progress-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--slate-400);
+  flex-shrink: 0;
+}
+
+.progress-card.is-running .progress-live-dot {
+  background: var(--blue-600);
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.65);
+  animation: pulse 1.2s infinite;
+}
+
+.progress-card.is-complete .progress-live-dot {
+  background: var(--emerald-500);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+}
+
+.progress-card-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.scrape-progress-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.progress-card.is-complete .scrape-progress-badge {
+  background: var(--emerald-50);
+  color: var(--emerald-600);
+  border-color: #a7f3d0;
+}
+
 .progress-card-label {
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   font-weight: 700;
   color: var(--slate-900);
 }
 
 .progress-card-hint {
-  font-size: 0.76rem;
+  font-size: 0.77rem;
   color: var(--slate-500);
-  margin-top: 0.15rem;
+  margin-top: 0.18rem;
 }
 
 .progress-card .progress-track {
   border-radius: 999px;
-  height: 7px;
+  height: 10px;
   background: var(--slate-200);
   overflow: hidden;
+  position: relative;
+}
+
+.progress-fill.animated {
+  position: relative;
+  overflow: hidden;
+}
+
+.progress-fill.animated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: progressShimmer 1.35s infinite;
+}
+
+.progress-card.is-complete .progress-fill {
+  background: linear-gradient(90deg, var(--emerald-600), var(--emerald-500));
+}
+
+@keyframes progressShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.scrape-live-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.scrape-metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--slate-600);
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  border-radius: 999px;
+  padding: 0.25rem 0.65rem;
+}
+
+.scrape-metric-chip.success {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.scrape-complete-banner {
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #6ee7b7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  box-shadow: 0 6px 16px -8px rgba(5, 150, 105, 0.28);
+}
+
+.scrape-complete-left {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex: 1;
+  min-width: 210px;
+}
+
+.scrape-complete-icon {
+  font-size: 1.45rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.scrape-complete-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.scrape-complete-sub {
+  font-size: 0.78rem;
+  color: var(--slate-600);
+  margin-top: 0.1rem;
 }
 
 .progress-card .console-body {

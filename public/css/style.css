@@ -1,8 +1,8 @@
 /* IVIA CRM & Lead Radar — Hojas de estilo modulares (orden estricto de cascada) */
-@import url('./base.css');
-@import url('./leads.css');
-@import url('./modals.css');
-@import url('./auth-admin.css');
-@import url('./layout.css');
-@import url('./views.css');
-@import url('./mobile.css');
+@import url('./base.css?v=10');
+@import url('./leads.css?v=10');
+@import url('./modals.css?v=10');
+@import url('./auth-admin.css?v=10');
+@import url('./layout.css?v=10');
+@import url('./views.css?v=10');
+@import url('./mobile.css?v=10');
